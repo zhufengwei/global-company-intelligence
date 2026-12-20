@@ -15,7 +15,7 @@ Prefer official registries, company websites, public procurement notices and law
 
 ## Current implementation
 
-The existing repository foundation is retained. This increment adds the UK Companies House search adapter, streaming basic-data CSV parser, provenance-aware ingestion helpers, a bounded CLI, a public-page Playwright reader, and API endpoints.
+The existing repository foundation is retained. The first increment adds the UK Companies House search adapter, streaming basic-data CSV parser, provenance-aware ingestion helpers, a bounded CLI, a public-page Playwright reader, and API endpoints.
 
 API search results are not a complete company census. Bulk imports must be tested against a dated official snapshot before coverage claims. Browser automation is restricted to configured HTTPS domains and must respect robots.txt. It does not bypass authentication, CAPTCHAs, paywalls or technical access controls.
 
@@ -24,7 +24,8 @@ API search results are not a complete company census. Bulk imports must be teste
 1. Copy .env.example to .env and set a local database password.
 2. Set COMPANIES_HOUSE_API_KEY only if using the official API.
 3. Run docker compose up --build.
-4. Install dev dependencies with pip install -e '.[dev]'.
-5. Run pytest.
+4. Apply the initial development schema with alembic upgrade head.
+5. Install dev dependencies with pip install -e '.[dev]'.
+6. Run pytest.
 
-The CLI accepts a local Companies House bulk CSV and requires the snapshot date to be recorded. Production schema changes require reviewed Alembic migrations; no production migration is run automatically. Never commit secrets or raw data exports.
+The CLI accepts a local Companies House bulk CSV and requires the snapshot date to be recorded. Alembic migrations must be reviewed before production use; no production migration is run automatically. Never commit secrets or raw data exports.
