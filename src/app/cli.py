@@ -1,7 +1,6 @@
 import argparse
 import asyncio
 import json
-import re
 from datetime import date, datetime, timezone
 from pathlib import Path
 
