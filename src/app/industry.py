@@ -1,0 +1,2 @@
+SIC_TAGS = {"35110": ("power_generation_ecosystem",), "35120": ("power_transmission_ecosystem",), "35130": ("power_distribution_ecosystem",), "43210": ("electrical_installation",), "43220": ("heating_hvac_installation",), "71121": ("engineering_services",), "71122": ("engineering_services",), "71129": ("engineering_services",), "33120": ("industrial_machinery_repair",), "68320": ("property_facilities_channel",)}
+def tags_for_sic(codes: list[str]) -> list[str]: return sorted({tag for code in codes for tag in SIC_TAGS.get(code, ())})
