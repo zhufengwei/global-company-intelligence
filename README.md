@@ -1,59 +1,24 @@
 # Global Company Intelligence
 
-A source-traceable company discovery and intelligence system for international B2B customer development in five manufacturing sectors:
+A source-traceable company discovery and intelligence system for five fixed sectors: power accessories; solar PV modules and BOS accessories; heat-pump components; machine-tool machining; and energy-storage accessories.
 
-1. Power accessories
-2. Solar PV modules and balance-of-system accessories
-3. Heat-pump components
-4. Machine-tool machining and subcontracting
-5. Energy-storage components and accessories
+## Data layers
 
-## Core data layers
+1. Company universe: legal entities, registry IDs, countries, official activity codes, websites and source evidence. Registry existence is not proof of buying intent.
+2. Target customer pool: importers, distributors, wholesalers, manufacturers, OEM/ODM brands, integrators, installers and service/spare-parts channels, with role and product-fit evidence.
+3. Buying-signal pool: separately evidenced expansion, launches, replenishment, supplier searches, outsourcing and hiring. Inferred opportunities remain hypotheses until verified.
+4. China manufacturer pool: domestic factories and evidenced capabilities, separate from overseas prospects.
 
-- **Company universe:** real legal entities, registry identifiers, country, official activity codes, website, business description, and source evidence. A company record is not proof of buying intent.
-- **Target customer pool:** importers, distributors, wholesalers, manufacturers, OEM/ODM brands, integrators, installers, service and spare-parts channels, with explicit role and product-fit evidence.
-- **Buying-signal pool:** separately evidenced expansion, new product launches, stock replenishment, supplier searches, outsourcing, hiring, and other procurement-adjacent signals. Inferred opportunities must be marked as hypotheses pending verification.
-- **China manufacturer pool:** domestic manufacturers and their verified product capabilities, maintained separately from overseas prospects.
+## Principles
 
-## Data principles
+Prefer official registries, company websites, public procurement notices and lawful public directories. Preserve source URL, type, retrieval time and evidence notes. Distinguish registry facts, company claims, third-party evidence and analyst inference. Never fabricate records or buying intent. Respect source terms, privacy laws, rate limits and access controls. SIC codes are discovery filters, not proof of products or demand.
 
-- Prefer official registries, company websites, public procurement notices, trade and industry directories, and other lawful public sources.
-- Preserve source URL, source type, retrieval time, and evidence notes for every material claim.
-- Record the distinction between registry facts, company self-description, third-party evidence, and analyst inference.
-- Do not fabricate records or buying intent to meet volume targets.
-- Respect source terms, rate limits, privacy requirements, and applicable law. Do not collect restricted personal data or bypass access controls.
-- Deduplicate entities using country and registry identifiers where available; retain alternate names and source history.
-- Treat industry/activity-code mappings as discovery filters, not proof of actual products or procurement needs.
+## Scaffold
 
-## Initial technical direction
+Python, FastAPI, PostgreSQL, SQLAlchemy 2.x, Pydantic Settings, HTTPX, Playwright, Docker Compose and pytest. APIs and structured bulk sources are preferred; Playwright is a controlled fallback for explicitly allowlisted public HTTPS pages.
 
-- Python, FastAPI, PostgreSQL
-- SQLAlchemy 2.x and Pydantic Settings
-- HTTPX for source adapters
-- Docker Compose for local development
-- Pytest for automated tests
-- Alembic migrations before any production schema changes
-
-Source adapters are country- and provider-specific. Each adapter must document coverage, access method, licensing/terms, pagination or bulk-download behavior, and known limitations.
-
-## First implementation milestone
-
-Start with the UK Companies House public company register:
-
-1. Validate the official API behavior and authentication.
-2. Implement bounded API discovery with explicit pagination and rate-limit handling.
-3. Separately investigate and test the official bulk snapshot download/import path; search API results must never be described as a complete company census.
-4. Normalize company records and retain source provenance.
-5. Add repeatable tests, import checkpoints, and duplicate/update handling.
-
-Subsequent candidate sources include Australia's ABN Lookup, India's public corporate datasets, and GLEIF legal-entity reference data, subject to source access and licensing review.
+The first adapter targets UK Companies House: bounded company search and streaming CSV parser. Search results are not a complete company census. Bulk imports must be tested against a dated official snapshot before coverage claims. Browser automation must not bypass authentication, CAPTCHAs, paywalls or technical access controls. Production schema changes require reviewed Alembic migrations. Never commit secrets or raw data exports.
 
 ## Development status
 
-This repository is being initialized. A source is not considered operational until a repeatable retrieval/import test has succeeded and its limitations are documented. No production database or deployment is configured by this repository yet.
-
-## Configuration and local development
-
-Copy `.env.example` to `.env` when the application scaffold is added. Never commit API keys, credentials, or production secrets.
-
-Production database changes must use reviewed Alembic migrations. Development-only schema creation must not be used as a production migration strategy.
+The current code is an initial scaffold, not a deployed service. Database migrations, import checkpointing, live source validation, and scheduled collection remain follow-on milestones. The GitHub Actions test workflow is included; passing status must be checked on each commit before release.
