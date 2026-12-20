@@ -8,6 +8,7 @@ from app.config import get_settings
 from app.db import SessionLocal
 from app.ingest import add_source_record, bulk_upsert_company_batch, upsert_company
 from app.models import SyncRun
+from app.sources.browser import BrowserSource
 from app.sources.companies_house import CompaniesHouseClient
 from app.sources.companies_house_bulk import (
     discover_latest_snapshot,
@@ -99,6 +100,11 @@ async def download_uk_snapshot(directory: str) -> None:
             }
         )
     print(json.dumps(downloaded, ensure_ascii=False, indent=2))
+
+
+async def browse_public(url: str, click_selectors: list[str]) -> None:
+    result = await BrowserSource().read_public_page(url, click_selectors)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
 
 
 def resolve_bulk_files(path: str | Path, snapshot_date: str) -> list[Path]:
@@ -200,6 +206,14 @@ async def main() -> None:
     search.add_argument("--limit", type=int, default=100)
     download = commands.add_parser("download-uk-snapshot")
     download.add_argument("--directory", default="data/companies_house")
+    browser = commands.add_parser("browse-public")
+    browser.add_argument("--url", required=True)
+    browser.add_argument(
+        "--click",
+        action="append",
+        default=[],
+        help="CSS selector for a public link or non-submit button; repeat to click a sequence",
+    )
     bulk = commands.add_parser("import-uk-snapshot", aliases=["import-uk-csv"])
     bulk.add_argument("--path", required=True, help="Downloaded ZIP, CSV, or directory of snapshot parts")
     bulk.add_argument("--snapshot-date", required=True, help="Official snapshot date, YYYY-MM-DD")
@@ -212,6 +226,8 @@ async def main() -> None:
         await discover_uk(args.query, args.limit)
     elif args.command == "download-uk-snapshot":
         await download_uk_snapshot(args.directory)
+    elif args.command == "browse-public":
+        await browse_public(args.url, args.click)
     else:
         if args.batch_size < 1:
             raise SystemExit("--batch-size must be at least 1")
