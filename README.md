@@ -15,18 +15,19 @@ Prefer official registries, company websites, public procurement notices and law
 
 ## Current implementation
 
-The system includes the UK Companies House search API adapter, automatic discovery of official basic-data ZIP links, streaming ZIP-to-CSV ingestion, batch PostgreSQL upserts, SHA-256 download provenance, a public-page Playwright reader, and API endpoints.
+The system includes the UK Companies House search API adapter, automatic discovery of official basic-data ZIP links, streaming ZIP-to-CSV ingestion, batch PostgreSQL upserts, SHA-256 download provenance, a public-page Playwright reader with constrained navigation clicks, and API endpoints.
 
-The official Free Company Data Product is a snapshot of live companies, not a complete historical register. Search API results are separately limited and are not a census. Browser automation is restricted to configured HTTPS domains and respects robots.txt; it does not bypass authentication, CAPTCHAs, paywalls or technical access controls.
+The official Free Company Data Product is a snapshot of live companies, not a complete historical register. Search API results are separately limited and are not a census. Browser automation is restricted to configured HTTPS domains and respects robots.txt; it does not bypass authentication, CAPTCHAs, paywalls or technical access controls. Only public links and non-submit buttons are eligible for automated clicks.
 
 ## Local development
 
 1. Copy .env.example to .env and set a local database password.
 2. Set COMPANIES_HOUSE_API_KEY only if using the search API.
-3. Run docker compose up --build.
-4. Apply the initial development schema with alembic upgrade head.
-5. Install dev dependencies with pip install -e '.[dev]'.
-6. Run pytest.
+3. Set BROWSER_ALLOWED_DOMAINS to an explicit comma-separated list of public domains before using Playwright.
+4. Run docker compose up --build.
+5. Apply the initial development schema with alembic upgrade head.
+6. Install dev dependencies with pip install -e '.[dev]'.
+7. Run pytest.
 
 Download the newest official snapshot:
 
@@ -36,4 +37,12 @@ Import the selected snapshot after checking its date:
 
     python -m app.cli import-uk-snapshot --path data/companies_house --snapshot-date YYYY-MM-DD --batch-size 1000 --limit 1000
 
-Omit --limit for a full import. The importer selects the newest dated ZIP set in a directory, prefers the single archive when present, and validates split-part completeness. It streams ZIP members without extracting multi-gigabyte CSV files and upserts in bounded batches. Keep the original ZIP and SHA-256 for provenance. A full import is a large job; use persistent disk and monitor PostgreSQL capacity. Alembic migrations must be reviewed before production use; no production migration is run automatically. Never commit secrets or raw data exports.
+Omit --limit for a full import. The importer selects the newest dated ZIP set in a directory, prefers the single archive when present, validates split-part completeness, streams ZIP members without extracting multi-gigabyte CSV files, and upserts in bounded batches.
+
+For a controlled public-page read and navigation click sequence:
+
+    python -m app.cli browse-public --url https://example.com --click 'a[href="/products"]'
+
+The domain must be listed in BROWSER_ALLOWED_DOMAINS. Browser navigation checks robots.txt and only clicks links or buttons explicitly typed as non-submit buttons. It will not submit forms or bypass authentication, CAPTCHAs, paywalls or technical access controls.
+
+Keep original ZIPs and SHA-256 values for provenance. A full import is a large job; use persistent disk and monitor PostgreSQL capacity. Alembic migrations must be reviewed before production use; no production migration is run automatically. Never commit secrets or raw data exports.
