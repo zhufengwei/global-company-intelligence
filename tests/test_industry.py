@@ -1,0 +1,13 @@
+from app.industry import normalize_company_name, tags_for_sic_codes
+
+
+def test_power_sic_mapping():
+    assert "power_distribution_supply_chain" in tags_for_sic_codes(["35130"])
+
+
+def test_unknown_sic_is_not_guessed():
+    assert tags_for_sic_codes(["99999"]) == []
+
+
+def test_company_name_normalization():
+    assert normalize_company_name("A&B Engineering Ltd.") == "a and b engineering ltd."
