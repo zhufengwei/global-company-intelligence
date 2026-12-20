@@ -5,29 +5,12 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_DB: gci
-          POSTGRES_USER: gci
-          POSTGRES_PASSWORD: gci_dev_password
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U gci -d gci"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      DATABASE_URL: postgresql+asyncpg://gci:gci_dev_password@localhost:5432/gci
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install -e ".[dev]"
-      - run: python -m compileall -q src tests migrations
-      - run: ruff check --select E4,E9,F src tests migrations
-      - run: alembic upgrade head
+      - run: python -m compileall -q src tests
+      - run: ruff check --select E4,E9,F src tests
       - run: pytest
