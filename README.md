@@ -15,17 +15,25 @@ Prefer official registries, company websites, public procurement notices and law
 
 ## Current implementation
 
-The existing repository foundation is retained. The first increment adds the UK Companies House search adapter, streaming basic-data CSV parser, provenance-aware ingestion helpers, a bounded CLI, a public-page Playwright reader, and API endpoints.
+The system includes the UK Companies House search API adapter, streaming CSV/ZIP import, automatic discovery of the official bulk snapshot links, a provenance-aware CLI, a public-page Playwright reader, and API endpoints.
 
-API search results are not a complete company census. Bulk imports must be tested against a dated official snapshot before coverage claims. Browser automation is restricted to configured HTTPS domains and must respect robots.txt. It does not bypass authentication, CAPTCHAs, paywalls or technical access controls.
+The official Free Company Data Product is a snapshot of live companies, not a complete historical register. It is published as ZIP files containing CSV data; the page indicates that the snapshot is updated after month end. Search API results are separately limited and must not be described as a complete census. Browser automation is restricted to configured HTTPS domains and respects robots.txt; it does not bypass authentication, CAPTCHAs, paywalls or technical access controls.
 
 ## Local development
 
 1. Copy .env.example to .env and set a local database password.
-2. Set COMPANIES_HOUSE_API_KEY only if using the official API.
+2. Set COMPANIES_HOUSE_API_KEY only if using the search API.
 3. Run docker compose up --build.
 4. Apply the initial development schema with alembic upgrade head.
 5. Install dev dependencies with pip install -e '.[dev]'.
 6. Run pytest.
 
-The CLI accepts a local Companies House bulk CSV and requires the snapshot date to be recorded. Alembic migrations must be reviewed before production use; no production migration is run automatically. Never commit secrets or raw data exports.
+Download the latest official snapshot to the local data directory:
+
+    python -m app.cli download-uk-snapshot --directory data/companies_house
+
+Import a downloaded snapshot after checking its date from the filename/index page:
+
+    python -m app.cli import-uk-snapshot --path data/companies_house --snapshot-date YYYY-MM-DD --limit 1000
+
+Omit --limit for a full import. A full import is a large job; use a persistent disk, monitor database capacity, and keep the original ZIP and SHA-256 for provenance. Alembic migrations must be reviewed before production use; no production migration is run automatically. Never commit secrets or raw data exports.
