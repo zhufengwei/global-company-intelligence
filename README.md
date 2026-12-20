@@ -15,9 +15,9 @@ Prefer official registries, company websites, public procurement notices and law
 
 ## Current implementation
 
-The system includes the UK Companies House search API adapter, streaming CSV/ZIP import, automatic discovery of the official bulk snapshot links, a provenance-aware CLI, a public-page Playwright reader, and API endpoints.
+The system includes the UK Companies House search API adapter, automatic discovery of official basic-data ZIP links, streaming ZIP-to-CSV ingestion, batch PostgreSQL upserts, SHA-256 download provenance, a public-page Playwright reader, and API endpoints.
 
-The official Free Company Data Product is a snapshot of live companies, not a complete historical register. It is published as ZIP files containing CSV data; the page indicates that the snapshot is updated after month end. Search API results are separately limited and must not be described as a complete census. Browser automation is restricted to configured HTTPS domains and respects robots.txt; it does not bypass authentication, CAPTCHAs, paywalls or technical access controls.
+The official Free Company Data Product is a snapshot of live companies, not a complete historical register. Search API results are separately limited and are not a census. Browser automation is restricted to configured HTTPS domains and respects robots.txt; it does not bypass authentication, CAPTCHAs, paywalls or technical access controls.
 
 ## Local development
 
@@ -28,12 +28,12 @@ The official Free Company Data Product is a snapshot of live companies, not a co
 5. Install dev dependencies with pip install -e '.[dev]'.
 6. Run pytest.
 
-Download the latest official snapshot to the local data directory:
+Download the newest official snapshot:
 
     python -m app.cli download-uk-snapshot --directory data/companies_house
 
-Import a downloaded snapshot after checking its date from the filename/index page:
+Import the selected snapshot after checking its date:
 
-    python -m app.cli import-uk-snapshot --path data/companies_house --snapshot-date YYYY-MM-DD --limit 1000
+    python -m app.cli import-uk-snapshot --path data/companies_house --snapshot-date YYYY-MM-DD --batch-size 1000 --limit 1000
 
-Omit --limit for a full import. A full import is a large job; use a persistent disk, monitor database capacity, and keep the original ZIP and SHA-256 for provenance. Alembic migrations must be reviewed before production use; no production migration is run automatically. Never commit secrets or raw data exports.
+Omit --limit for a full import. The importer selects the newest dated ZIP set in a directory, prefers the single archive when present, and validates split-part completeness. It streams ZIP members without extracting multi-gigabyte CSV files and upserts in bounded batches. Keep the original ZIP and SHA-256 for provenance. A full import is a large job; use persistent disk and monitor PostgreSQL capacity. Alembic migrations must be reviewed before production use; no production migration is run automatically. Never commit secrets or raw data exports.
