@@ -1,17 +1,19 @@
 import argparse
 import asyncio
 import json
-from datetime import datetime, timezone
+import re
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 from app.config import get_settings
 from app.db import SessionLocal
-from app.ingest import add_source_record, upsert_company
+from app.ingest import add_source_record, bulk_upsert_company_batch, upsert_company
 from app.models import SyncRun
 from app.sources.companies_house import CompaniesHouseClient
 from app.sources.companies_house_bulk import (
     discover_latest_snapshot,
     download_snapshot_file,
+    parse_snapshot_index,
 )
 from app.sources.uk_bulk_csv import iter_companies_house_csv, iter_companies_house_zip
 
@@ -100,58 +102,93 @@ async def download_uk_snapshot(directory: str) -> None:
     print(json.dumps(downloaded, ensure_ascii=False, indent=2))
 
 
-def iter_bulk_records(path: str | Path):
+def resolve_bulk_files(path: str | Path, snapshot_date: str) -> list[Path]:
+    expected_date = date.fromisoformat(snapshot_date)
     source = Path(path)
     if source.is_dir():
-        archives = sorted(source.glob("BasicCompanyData*.zip"))
-        csv_files = sorted(source.glob("BasicCompanyData*.csv"))
+        archives = list(source.glob("BasicCompanyData*.zip"))
         if archives:
-            for archive in archives:
-                yield from iter_companies_house_zip(archive)
-        elif csv_files:
-            for csv_file in csv_files:
-                yield from iter_companies_house_csv(csv_file)
+            html = "".join(f'<a href="{archive.name}"></a>' for archive in archives)
+            snapshots = parse_snapshot_index(html)
+            if any(item.snapshot_date != expected_date for item in snapshots):
+                raise ValueError("The selected snapshot date does not match the latest ZIP files in this directory")
+            return [source / item.filename for item in snapshots]
+        csv_files = sorted(source.glob("BasicCompanyData*.csv"))
+        if csv_files:
+            return csv_files
+        raise FileNotFoundError(f"No Companies House ZIP or CSV files found in {source}")
+    if not source.is_file():
+        raise FileNotFoundError(source)
+    if source.suffix.lower() == ".zip":
+        snapshots = parse_snapshot_index(f'<a href="{source.name}"></a>')
+        if snapshots[0].snapshot_date != expected_date:
+            raise ValueError("The snapshot date does not match the ZIP filename")
+    return [source]
+
+
+def iter_bulk_records(paths: list[Path]):
+    for source in paths:
+        if source.suffix.lower() == ".zip":
+            yield from iter_companies_house_zip(source)
         else:
-            raise FileNotFoundError(f"No Companies House ZIP or CSV files found in {source}")
-    elif source.suffix.lower() == ".zip":
-        yield from iter_companies_house_zip(source)
-    else:
-        yield from iter_companies_house_csv(source)
+            yield from iter_companies_house_csv(source)
 
 
-async def import_uk_snapshot(path: str, limit: int | None, snapshot_date: str) -> None:
+async def import_uk_snapshot(
+    path: str, limit: int | None, snapshot_date: str, batch_size: int = 1000
+) -> None:
+    date.fromisoformat(snapshot_date)
+    files = resolve_bulk_files(path, snapshot_date)
     async with SessionLocal() as session:
         run = SyncRun(
             source_name="companies_house_bulk_snapshot",
-            query_parameters={"path": path, "limit": limit, "snapshot_date": snapshot_date},
+            query_parameters={
+                "path": path,
+                "files": [str(item) for item in files],
+                "limit": limit,
+                "snapshot_date": snapshot_date,
+                "batch_size": batch_size,
+            },
         )
         session.add(run)
         await session.flush()
-        seen = inserted = 0
-        for row in iter_bulk_records(path):
+        batch: list[dict] = []
+        seen = inserted = updated = 0
+        for row in iter_bulk_records(files):
             if limit is not None and seen >= limit:
                 break
-            company, is_new = await upsert_company(session, **row)
-            await add_source_record(
-                session,
-                company_id=company.id,
-                source_name="Companies House Free Company Data Product",
-                source_url=f"https://find-and-update.company-information.service.gov.uk/company/{row['registry_id']}",
-                source_type="official_bulk_register",
-                evidence_note=(
-                    f"Snapshot date: {snapshot_date}; source path: {path}. "
-                    "The official snapshot covers live companies and is not a full historical register."
-                ),
-            )
-            seen += 1
-            inserted += int(is_new)
-            if seen % 500 == 0:
+            batch.append(row)
+            if len(batch) >= batch_size:
+                batch_seen, batch_inserted, batch_updated = await bulk_upsert_company_batch(
+                    session,
+                    batch,
+                    source_name="Companies House Free Company Data Product",
+                    source_type="official_bulk_register",
+                    snapshot_date=snapshot_date,
+                )
+                seen += batch_seen
+                inserted += batch_inserted
+                updated += batch_updated
                 run.seen_count = seen
                 run.inserted_count = inserted
+                run.updated_count = updated
                 await session.commit()
+                batch = []
+        if batch:
+            batch_seen, batch_inserted, batch_updated = await bulk_upsert_company_batch(
+                session,
+                batch,
+                source_name="Companies House Free Company Data Product",
+                source_type="official_bulk_register",
+                snapshot_date=snapshot_date,
+            )
+            seen += batch_seen
+            inserted += batch_inserted
+            updated += batch_updated
         run.status = "completed"
         run.seen_count = seen
         run.inserted_count = inserted
+        run.updated_count = updated
         run.finished_at = datetime.now(timezone.utc)
         await session.commit()
 
@@ -168,6 +205,7 @@ async def main() -> None:
     bulk.add_argument("--path", required=True, help="Downloaded ZIP, CSV, or directory of snapshot parts")
     bulk.add_argument("--snapshot-date", required=True, help="Official snapshot date, YYYY-MM-DD")
     bulk.add_argument("--limit", type=int)
+    bulk.add_argument("--batch-size", type=int, default=1000)
     args = parser.parse_args()
     if args.command == "discover-uk":
         if args.limit < 1:
@@ -176,7 +214,9 @@ async def main() -> None:
     elif args.command == "download-uk-snapshot":
         await download_uk_snapshot(args.directory)
     else:
-        await import_uk_snapshot(args.path, args.limit, args.snapshot_date)
+        if args.batch_size < 1:
+            raise SystemExit("--batch-size must be at least 1")
+        await import_uk_snapshot(args.path, args.limit, args.snapshot_date, args.batch_size)
 
 
 if __name__ == "__main__":
