@@ -1,11 +1,17 @@
 import io
+import os
 import zipfile
 from datetime import date
 
 import httpx
 import pytest
 import respx
+from sqlalchemy import delete, select
 
+from app.cli import resolve_bulk_files
+from app.db import SessionLocal
+from app.ingest import bulk_upsert_company_batch
+from app.models import Company, SourceRecord
 from app.sources.companies_house import BASE_URL, CompaniesHouseClient
 from app.sources.companies_house_bulk import (
     DownloadedSnapshot,
@@ -110,3 +116,76 @@ async def test_download_snapshot_validates_zip_and_hash(tmp_path):
     assert result.path.is_file()
     assert result.size_bytes > 0
     assert len(result.sha256) == 64
+
+
+def test_directory_import_selects_only_latest_snapshot(tmp_path):
+    older = tmp_path / "BasicCompanyDataAsOneFile-2026-11-20.zip"
+    latest = tmp_path / "BasicCompanyDataAsOneFile-2026-12-20.zip"
+    older.touch()
+    latest.touch()
+    selected = resolve_bulk_files(tmp_path, "2026-12-20")
+    assert selected == [latest]
+
+
+@pytest.mark.asyncio
+async def test_bulk_upsert_insert_then_update():
+    if not os.getenv("DATABASE_URL"):
+        pytest.skip("PostgreSQL integration test requires DATABASE_URL")
+    registry_id = "GCI_TEST_0001"
+    async with SessionLocal() as session:
+        company_result = await session.execute(
+            select(Company).where(
+                Company.country_code == "GB",
+                Company.registry_id == registry_id,
+            )
+        )
+        old_company = company_result.scalar_one_or_none()
+        if old_company:
+            await session.execute(
+                delete(SourceRecord).where(SourceRecord.company_id == old_company.id)
+            )
+            await session.delete(old_company)
+            await session.commit()
+
+        row = {
+            "country_code": "GB",
+            "registry_id": registry_id,
+            "legal_name": "GCI Test Company Ltd",
+            "company_status": "active",
+            "company_type": "ltd",
+            "registered_address": {"posttown": "London"},
+            "incorporation_date": date(2020, 1, 2),
+            "sic_codes": ["35130"],
+        }
+        counts = await bulk_upsert_company_batch(
+            session,
+            [row],
+            source_name="CI test",
+            source_type="test",
+            snapshot_date="2026-12-20",
+        )
+        assert counts == (1, 1, 0)
+        await session.commit()
+
+        row["legal_name"] = "GCI Test Company Updated Ltd"
+        counts = await bulk_upsert_company_batch(
+            session,
+            [row],
+            source_name="CI test",
+            source_type="test",
+            snapshot_date="2026-12-20",
+        )
+        assert counts == (1, 0, 1)
+        await session.commit()
+
+        result = await session.execute(
+            select(Company).where(
+                Company.country_code == "GB",
+                Company.registry_id == registry_id,
+            )
+        )
+        company = result.scalar_one()
+        assert company.legal_name == "GCI Test Company Updated Ltd"
+        await session.execute(delete(SourceRecord).where(SourceRecord.company_id == company.id))
+        await session.delete(company)
+        await session.commit()
