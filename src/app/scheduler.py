@@ -257,3 +257,45 @@ async def fail_job(
         job.status = "failed"
         job.finished_at = now
     await session.flush()
+
+
+
+async def requeue_stale_jobs(
+    session: AsyncSession,
+    *,
+    stale_after_seconds: int = 900,
+    now: datetime | None = None,
+) -> int:
+    if stale_after_seconds < 1:
+        raise ValueError("stale_after_seconds must be positive")
+    now = now or datetime.now(timezone.utc)
+    stale_before = now - timedelta(seconds=stale_after_seconds)
+    result = await session.execute(
+        select(CollectionJob)
+        .where(
+            CollectionJob.status == "running",
+            CollectionJob.locked_at.is_not(None),
+            CollectionJob.locked_at <= stale_before,
+        )
+        .order_by(CollectionJob.locked_at, CollectionJob.id)
+        .with_for_update(skip_locked=True)
+    )
+    recovered = 0
+    for job in result.scalars():
+        job.error_class = "WorkerLeaseExpired"
+        job.error_message = (
+            "Worker lease expired; the job can resume from its saved checkpoint."
+        )
+        job.locked_by = None
+        job.locked_at = None
+        if job.attempt_count < job.max_attempts:
+            job.status = "retry_wait"
+            job.run_after = now + timedelta(
+                seconds=retry_delay_seconds(job.attempt_count)
+            )
+        else:
+            job.status = "failed"
+            job.finished_at = now
+        recovered += 1
+    await session.flush()
+    return recovered
