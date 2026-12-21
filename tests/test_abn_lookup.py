@@ -84,8 +84,10 @@ async def test_search_by_name_uses_guid_state_and_postcode_filters():
         )
         assert route.called
         body = route.calls.last.request.content.decode()
-        assert "<ABRSearchByNameAdvanced" in body
+        assert "<ABRSearchByNameAdvanced2012" in body
         assert "<name>Example Holdings</name>" in body
+        assert "<maxSearchResults>20</maxSearchResults>" in body
+        assert "<businessName>Y</businessName>" in body
         assert "<authenticationGuid>test-guid</authenticationGuid>" in body
         assert "<postcode>2000</postcode>" in body
         assert "<NSW>Y</NSW>" in body
