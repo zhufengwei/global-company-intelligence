@@ -4,10 +4,9 @@ import asyncio
 import logging
 import os
 import socket
-from datetime import date, datetime, timezone
+from datetime import date
 from pathlib import Path
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
