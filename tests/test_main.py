@@ -54,3 +54,48 @@ def test_csv_export_escapes_formula_injection():
     assert main._csv_safe("=1+1") == "'=1+1"
     assert main._csv_safe("@SUM(A1:A2)") == "'@SUM(A1:A2)"
     assert main._csv_safe("Normal Company Ltd") == "Normal Company Ltd"
+
+
+
+class FakeCountResult:
+    def __init__(self, value):
+        self.value = value
+
+    def scalar_one(self):
+        return self.value
+
+
+class FakeCountSession:
+    def __init__(self):
+        self.values = iter([125, 3, 8, 2])
+
+    async def execute(self, statement):
+        return FakeCountResult(next(self.values))
+
+
+def test_valid_admin_key_can_read_internal_summary(monkeypatch):
+    monkeypatch.setattr(
+        main,
+        "get_settings",
+        lambda: SimpleNamespace(admin_api_key="expected-secret"),
+    )
+
+    async def override_session():
+        yield FakeCountSession()
+
+    main.app.dependency_overrides[main.get_session] = override_session
+    try:
+        client = TestClient(main.app)
+        response = client.get(
+            "/api/admin/summary",
+            headers={"X-Admin-API-Key": "expected-secret"},
+        )
+        assert response.status_code == 200
+        assert response.json() == {
+            "companies": 125,
+            "sources": 3,
+            "pending_reviews": 8,
+            "failed_jobs": 2,
+        }
+    finally:
+        main.app.dependency_overrides.clear()
