@@ -1,4 +1,6 @@
+import asyncio
 from dataclasses import dataclass, field
+from time import monotonic
 from typing import Any
 
 import httpx
@@ -14,7 +16,10 @@ class GleifClient:
 
     timeout: float = 30
     user_agent: str = "GlobalCompanyIntelligence/0.1"
+    min_request_interval_seconds: float = 1.05
     _client: httpx.AsyncClient = field(init=False, repr=False)
+    _last_request_at: float | None = field(default=None, init=False, repr=False)
+    _request_lock: asyncio.Lock = field(default_factory=asyncio.Lock, init=False, repr=False)
 
     def __post_init__(self) -> None:
         self._client = httpx.AsyncClient(
@@ -36,14 +41,21 @@ class GleifClient:
             raise ValueError("name must not be empty")
         if page_number < 1 or not 1 <= page_size <= 200:
             raise ValueError("invalid GLEIF pagination parameters")
-        response = await self._client.get(
-            "/lei-records",
-            params={
-                "filter[entity.legalName]": name.strip(),
-                "page[number]": page_number,
-                "page[size]": page_size,
-            },
-        )
+        async with self._request_lock:
+            if self._last_request_at is not None:
+                elapsed = monotonic() - self._last_request_at
+                delay = self.min_request_interval_seconds - elapsed
+                if delay > 0:
+                    await asyncio.sleep(delay)
+            self._last_request_at = monotonic()
+            response = await self._client.get(
+                "/lei-records",
+                params={
+                    "filter[entity.legalName]": name.strip(),
+                    "page[number]": page_number,
+                    "page[size]": page_size,
+                },
+            )
         if response.status_code == 429:
             raise RuntimeError("GLEIF API rate limit reached (HTTP 429)")
         response.raise_for_status()
