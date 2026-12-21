@@ -317,6 +317,7 @@ async def _run_companies_house_bulk(
     settings = get_settings()
     checkpoint = dict(job.checkpoint or {})
     directory = Path(parameters.get("directory") or "data/companies_house")
+    download_manifest = list(checkpoint.get("download_manifest") or [])
     if checkpoint.get("files") and checkpoint.get("snapshot_date"):
         files = [Path(value) for value in checkpoint["files"]]
         snapshot_date = checkpoint["snapshot_date"]
@@ -338,6 +339,14 @@ async def _run_companies_house_bulk(
                 user_agent=settings.http_user_agent,
             )
             files.append(result.path)
+            download_manifest.append(
+                {
+                    "filename": result.snapshot.filename,
+                    "path": str(result.path),
+                    "size_bytes": result.size_bytes,
+                    "sha256": result.sha256,
+                }
+            )
     if not files:
         raise FileNotFoundError("No Companies House snapshot files are available")
 
@@ -354,9 +363,19 @@ async def _run_companies_house_bulk(
     seen = int(checkpoint.get("seen_count", 0))
     inserted = int(checkpoint.get("inserted_count", 0))
     updated = int(checkpoint.get("updated_count", 0))
+    if limit is not None and seen >= limit:
+        return {
+            "seen_count": seen,
+            "inserted_count": inserted,
+            "updated_count": updated,
+            "snapshot_date": snapshot_date,
+            "files_processed": len(files),
+        }
+
     checkpoint = {
         "snapshot_date": snapshot_date,
         "files": [str(path) for path in files],
+        "download_manifest": download_manifest,
         "file_index": file_index,
         "row_index": row_index,
         "seen_count": seen,
@@ -389,6 +408,7 @@ async def _run_companies_house_bulk(
                 checkpoint = {
                     "snapshot_date": snapshot_date,
                     "files": [str(path) for path in files],
+                    "download_manifest": download_manifest,
                     "file_index": current_file_index,
                     "row_index": current_row_index,
                     "seen_count": seen,
@@ -417,6 +437,7 @@ async def _run_companies_house_bulk(
         checkpoint = {
             "snapshot_date": snapshot_date,
             "files": [str(path) for path in files],
+            "download_manifest": download_manifest,
             "file_index": current_file_index + 1,
             "row_index": 0,
             "seen_count": seen,
