@@ -151,6 +151,21 @@ async def test_bulk_upsert_insert_then_update():
         old_company = company_result.scalar_one_or_none()
         if old_company:
             await session.execute(
+                delete(CompanyAuditEvent).where(
+                    CompanyAuditEvent.company_id == old_company.id
+                )
+            )
+            await session.execute(
+                delete(ReviewQueueItem).where(
+                    ReviewQueueItem.company_id == old_company.id
+                )
+            )
+            await session.execute(
+                delete(CompanyFieldConflict).where(
+                    CompanyFieldConflict.company_id == old_company.id
+                )
+            )
+            await session.execute(
                 delete(SourceRecord).where(SourceRecord.company_id == old_company.id)
             )
             await session.delete(old_company)
