@@ -171,26 +171,38 @@ async def claim_next_job(
         .limit(50)
     )
     for job, source in result.all():
-        if source.last_request_at and now < source.last_request_at + timedelta(
-            seconds=source.min_interval_seconds
+        source_lock_result = await session.execute(
+            select(DataSource)
+            .where(DataSource.id == source.id)
+            .with_for_update(skip_locked=True)
+        )
+        locked_source = source_lock_result.scalar_one_or_none()
+        if locked_source is None:
+            continue
+        min_interval = max(
+            locked_source.min_interval_seconds,
+            60.0 / locked_source.max_requests_per_minute,
+        )
+        if locked_source.last_request_at and now < locked_source.last_request_at + timedelta(
+            seconds=min_interval
         ):
             continue
         running_result = await session.execute(
             select(CollectionJob.id)
             .where(
-                CollectionJob.source_id == source.id,
+                CollectionJob.source_id == locked_source.id,
                 CollectionJob.status == "running",
             )
-            .limit(source.max_concurrency)
+            .limit(locked_source.max_concurrency)
         )
-        if len(running_result.scalars().all()) >= source.max_concurrency:
+        if len(running_result.scalars().all()) >= locked_source.max_concurrency:
             continue
         job.status = "running"
         job.attempt_count += 1
         job.locked_by = worker_id
         job.locked_at = now
         job.started_at = job.started_at or now
-        source.last_request_at = now
+        locked_source.last_request_at = now
         await session.flush()
         return job
     return None
