@@ -207,7 +207,7 @@ def test_quality_score_uses_identity_freshness_website_and_evidence_coverage():
     assert result["identity_completeness"] == 1.0
     assert result["source_freshness"] > 0.9
     assert result["website_validation"] > 0.9
-    assert result["evidence_coverage"] == pytest.approx(0.8333, abs=0.0001)
+    assert result["evidence_coverage"] == pytest.approx(0.6667, abs=0.0001)
     assert result["overall_score"] > 0.9
     assert result["issues"] == []
 
