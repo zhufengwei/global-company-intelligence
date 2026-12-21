@@ -8,6 +8,7 @@ from app.scheduler import (
     next_scheduled_at,
     retry_delay_seconds,
     requeue_stale_jobs,
+    seed_sources,
 )
 
 
@@ -119,3 +120,36 @@ async def test_stale_job_at_max_attempts_is_failed():
     assert job.status == "failed"
     assert job.finished_at == now
     assert job.locked_by is None
+
+
+
+class FakeSeedSession:
+    def __init__(self):
+        self.sources = {}
+
+    async def execute(self, statement):
+        code = next(iter(statement.compile().params.values()))
+        return SimpleNamespace(scalar_one_or_none=lambda: self.sources.get(code))
+
+    def add(self, source):
+        self.sources[source.code] = source
+
+    async def flush(self):
+        return None
+
+
+@pytest.mark.asyncio
+async def test_source_catalog_seed_is_idempotent_and_preserves_operator_activation():
+    session = FakeSeedSession()
+    created, updated = await seed_sources(session)
+    assert (created, updated) == (3, 0)
+    source = session.sources["companies_house_search"]
+    assert source.status == "discovered"
+    assert source.enabled is False
+
+    source.status = "operational"
+    source.enabled = True
+    created, updated = await seed_sources(session)
+    assert (created, updated) == (0, 3)
+    assert source.status == "operational"
+    assert source.enabled is True
