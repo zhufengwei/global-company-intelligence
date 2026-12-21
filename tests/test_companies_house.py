@@ -229,6 +229,8 @@ async def test_bulk_upsert_insert_then_update():
         assert company.legal_name == "GCI Test Company Updated Ltd"
 
         row["legal_name"] = "GCI Alternate Name Ltd"
+        row["source_url"] = "https://alternate.example/company/gci-test"
+        row["evidence_note"] = "Public company website profile."
         counts = await bulk_upsert_company_batch(
             session,
             [row],
