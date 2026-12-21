@@ -8,7 +8,7 @@ from urllib.parse import urlparse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.industry import normalize_company_name
+from app.industry import normalize_company_name, tags_for_sic_codes
 from app.models import (
     MATCH_TYPES,
     REVIEW_DECISIONS,
@@ -462,12 +462,55 @@ async def resolve_review_item(
                 if isinstance(subject, CompanyFieldConflict):
                     subject.resolved_at = now
                     subject.reviewed_by = reviewer.strip()
-                    subject.resolved_value = after_value or (
+                    selected = after_value or (
                         subject.incoming_value
                         if decision == "accepted"
                         else subject.existing_value
                     )
+                    subject.resolved_value = selected
                     subject.notes = rationale.strip()
+                    if isinstance(selected, dict) and "value" in selected:
+                        selected_value = selected["value"]
+                        company_result = await session.execute(
+                            select(Company).where(Company.id == item.company_id)
+                        )
+                        company = company_result.scalar_one_or_none()
+                        allowed_fields = {
+                            "legal_name",
+                            "company_status",
+                            "company_type",
+                            "registered_address",
+                            "incorporation_date",
+                            "sic_codes",
+                            "website_url",
+                        }
+                        if company and subject.field_name in allowed_fields:
+                            if subject.field_name == "incorporation_date" and isinstance(
+                                selected_value, str
+                            ):
+                                selected_value = date.fromisoformat(selected_value)
+                            setattr(company, subject.field_name, selected_value)
+                            if subject.field_name == "legal_name":
+                                company.normalized_name = normalize_company_name(
+                                    selected_value
+                                )
+                            elif subject.field_name == "sic_codes":
+                                company.sector_tags = tags_for_sic_codes(
+                                    selected_value or []
+                                )
+                            session.add(
+                                CompanyAuditEvent(
+                                    company_id=company.id,
+                                    entity_type="company",
+                                    entity_id=company.id,
+                                    event_type="company_field_conflict_resolved",
+                                    actor=reviewer.strip(),
+                                    source_record_id=subject.source_record_id,
+                                    before_value=subject.existing_value,
+                                    after_value=subject.resolved_value,
+                                    note=rationale.strip(),
+                                )
+                            )
     session.add(
         CompanyAuditEvent(
             company_id=item.company_id,
