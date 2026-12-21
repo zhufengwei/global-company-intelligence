@@ -462,7 +462,11 @@ async def resolve_review_item(
                 if isinstance(subject, CompanyFieldConflict):
                     subject.resolved_at = now
                     subject.reviewed_by = reviewer.strip()
-                    subject.resolved_value = after_value
+                    subject.resolved_value = after_value or (
+                        subject.incoming_value
+                        if decision == "accepted"
+                        else subject.existing_value
+                    )
                     subject.notes = rationale.strip()
     session.add(
         CompanyAuditEvent(
