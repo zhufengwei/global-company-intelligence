@@ -377,3 +377,26 @@ async def test_bulk_upsert_insert_then_update():
         await session.delete(source)
         await session.delete(peer_source)
         await session.commit()
+
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_search_client_applies_local_request_pacing(monkeypatch):
+    respx.get(f"{BASE_URL}/search/companies").mock(
+        return_value=httpx.Response(200, json={"items": [], "total_results": 0})
+    )
+    delays = []
+
+    async def fake_sleep(delay):
+        delays.append(delay)
+
+    monkeypatch.setattr("app.sources.companies_house.asyncio.sleep", fake_sleep)
+    client = CompaniesHouseClient("test-key", min_request_interval_seconds=60)
+    try:
+        await client.search_companies("Example")
+        await client.search_companies("Example")
+        assert len(delays) == 1
+        assert delays[0] > 0
+    finally:
+        await client.close()
