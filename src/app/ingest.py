@@ -84,6 +84,8 @@ async def bulk_upsert_company_batch(
                 "incorporation_date": row.get("incorporation_date"),
                 "sic_codes": codes,
                 "sector_tags": tags_for_sic_codes(codes),
+                "source_url": row.get("source_url"),
+                "evidence_note": row.get("evidence_note"),
                 "last_seen_at": now,
             }
         )
