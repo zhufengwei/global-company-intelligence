@@ -6,6 +6,7 @@ import pytest
 from app.scheduler import (
     SOURCE_CATALOG_SEEDS,
     next_scheduled_at,
+    fail_job,
     retry_delay_seconds,
     requeue_stale_jobs,
     seed_sources,
@@ -153,3 +154,36 @@ async def test_source_catalog_seed_is_idempotent_and_preserves_operator_activati
     assert (created, updated) == (0, 3)
     assert source.status == "operational"
     assert source.enabled is True
+
+
+
+@pytest.mark.asyncio
+async def test_failed_job_persists_error_and_checkpoint_for_retry():
+    now = datetime(2026, 12, 21, 10, 0, tzinfo=timezone.utc)
+    checkpoint = {"page": 8, "cursor": "next-page-token"}
+    job = SimpleNamespace(
+        status="running",
+        attempt_count=2,
+        max_attempts=4,
+        run_after=now,
+        locked_by="worker-1",
+        locked_at=now,
+        error_class=None,
+        error_message=None,
+        checkpoint={},
+        finished_at=None,
+    )
+    session = FakeSchedulerSession([])
+    await fail_job(
+        session,
+        job,
+        RuntimeError("temporary upstream error"),
+        checkpoint=checkpoint,
+        now=now,
+    )
+    assert job.status == "retry_wait"
+    assert job.run_after == now + timedelta(seconds=120)
+    assert job.error_class == "RuntimeError"
+    assert job.error_message == "temporary upstream error"
+    assert job.checkpoint == checkpoint
+    assert job.locked_by is None
