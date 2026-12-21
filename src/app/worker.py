@@ -333,6 +333,9 @@ async def _run_companies_house_bulk(
         snapshot_date = snapshots[0].snapshot_date.isoformat()
         files = []
         for snapshot in snapshots:
+            # One index request plus one request per ZIP part; keep the source
+            # below its conservative local 10-requests/minute budget.
+            await asyncio.sleep(6)
             result = await download_snapshot_file(
                 snapshot,
                 str(directory),
