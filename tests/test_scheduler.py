@@ -53,6 +53,7 @@ def test_source_catalog_keeps_unverified_sources_disabled():
         "companies_house_search",
         "companies_house_bulk_snapshot",
         "gleif_lei_search",
+        "abn_lookup_search",
     }
     assert all(item["schedule_kind"] in {"manual", "daily", "weekly", "monthly"} for item in SOURCE_CATALOG_SEEDS)
     assert next(
@@ -144,7 +145,7 @@ class FakeSeedSession:
 async def test_source_catalog_seed_is_idempotent_and_preserves_operator_activation():
     session = FakeSeedSession()
     created, updated = await seed_sources(session)
-    assert (created, updated) == (3, 0)
+    assert (created, updated) == (4, 0)
     source = session.sources["companies_house_search"]
     assert source.status == "discovered"
     assert source.enabled is False
@@ -152,7 +153,7 @@ async def test_source_catalog_seed_is_idempotent_and_preserves_operator_activati
     source.status = "operational"
     source.enabled = True
     created, updated = await seed_sources(session)
-    assert (created, updated) == (0, 3)
+    assert (created, updated) == (0, 4)
     assert source.status == "operational"
     assert source.enabled is True
 
