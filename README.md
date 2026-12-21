@@ -38,6 +38,24 @@ The system includes the UK Companies House search API adapter, automatic discove
 
 The official Free Company Data Product is a snapshot of live companies, not a complete historical register. Search API results are separately limited and are not a census. Browser automation is restricted to configured HTTPS domains and respects robots.txt; it does not bypass authentication, CAPTCHAs, paywalls or technical access controls. Only public links and non-submit buttons are eligible for automated clicks.
 
+## Internal operations API and dashboard
+
+Set a long random secret in the runtime environment before using internal data routes:
+
+    ADMIN_API_KEY=<long-random-secret>
+
+The company and operations APIs require the `X-Admin-API-Key` header. If the key is not configured, the API fails closed with HTTP 503. The public `/health` endpoint exposes only service status; `/admin` serves a data-free login shell. API documentation is available at `/internal/docs` only after authentication.
+
+Main endpoints:
+- `GET /api/companies`: filter by country, name, target-sector product fit, company role, buying-signal type and minimum signal confidence.
+- `GET /api/companies/{id}`: company dossier with source evidence, roles, product fit, signals, conflicts, website checks, quality and audit history.
+- `GET /api/companies/export.csv`: filtered CSV export, capped at 50,000 rows and protected against spreadsheet formula injection.
+- `GET /api/admin/sources`, `/sync-runs`, `/jobs`, `/review-queue`: internal operations views.
+- `POST /api/admin/review-queue/{id}/decision`: record an accepted, rejected or needs-more-evidence decision.
+- `GET /api/admin/audit/{company_id}`: retrieve the company audit trail.
+
+The dashboard keeps the API key in page memory only; refreshing the page requires reconnecting. Do not expose the admin key in client-side source code, public environment variables or browser URLs. Deploy behind HTTPS and restrict network access to trusted operators.
+
 ## Source catalog and collection queue
 
 Seed the initial source catalog and enqueue jobs whose configured schedule is due:
