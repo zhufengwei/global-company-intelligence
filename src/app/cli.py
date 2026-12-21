@@ -9,6 +9,7 @@ from app.db import SessionLocal
 from app.ingest import add_source_record, bulk_upsert_company_batch, upsert_company
 from app.models import SyncRun
 from app.scheduler import enqueue_due_jobs, requeue_stale_jobs, seed_sources
+from app.worker import run_worker
 from app.sources.abn_lookup import SOURCE_NAME as ABN_SOURCE_NAME
 from app.sources.abn_lookup import SOURCE_TYPE as ABN_SOURCE_TYPE
 from app.sources.abn_lookup import AbnLookupClient
@@ -402,6 +403,10 @@ async def main() -> None:
     commands.add_parser("enqueue-due-jobs")
     recover = commands.add_parser("recover-stale-jobs")
     recover.add_argument("--stale-after-seconds", type=int, default=900)
+    worker = commands.add_parser("worker")
+    worker.add_argument("--worker-id")
+    worker.add_argument("--poll-seconds", type=float, default=5)
+    worker.add_argument("--once", action="store_true")
     args = parser.parse_args()
     if args.command == "discover-uk":
         if args.limit < 1:
@@ -427,6 +432,14 @@ async def main() -> None:
         if args.stale_after_seconds < 1:
             raise SystemExit("--stale-after-seconds must be positive")
         await recover_stale_collection_jobs(args.stale_after_seconds)
+    elif args.command == "worker":
+        if args.poll_seconds < 0.5:
+            raise SystemExit("--poll-seconds must be at least 0.5")
+        await run_worker(
+            args.worker_id,
+            poll_seconds=args.poll_seconds,
+            once=args.once,
+        )
     else:
         if args.batch_size < 1:
             raise SystemExit("--batch-size must be at least 1")
