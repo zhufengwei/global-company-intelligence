@@ -108,7 +108,7 @@ async def test_search_by_abn_validates_checksum_and_uses_authentication_guid():
         record = await client.search_by_abn("53 004 085 616")
         assert route.called
         body = route.calls.last.request.content.decode()
-        assert "<ABRSearchByABN" in body
+        assert "<SearchByABNv202001" in body
         assert "<searchString>53004085616</searchString>" in body
         assert "<authenticationGuid>test-guid</authenticationGuid>" in body
         assert record["registry_id"] == "ABN:53004085616"
