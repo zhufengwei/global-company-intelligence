@@ -324,6 +324,252 @@ class CollectionJob(Base):
 
 
 
+MATCH_TYPES = ("name", "domain")
+MATCH_STATUSES = ("pending", "accepted", "rejected")
+WEBSITE_CHECK_STATUSES = ("valid", "invalid", "blocked", "error")
+REVIEW_TYPES = (
+    "company_match",
+    "field_conflict",
+    "industry_classification",
+    "buying_signal_confidence",
+    "website_validation",
+)
+REVIEW_QUEUE_STATUSES = ("pending", "in_progress", "accepted", "rejected")
+REVIEW_DECISIONS = ("accepted", "rejected", "needs_more_evidence")
+
+
+class CompanyMatchCandidate(Base):
+    __tablename__ = "company_match_candidates"
+    __table_args__ = (
+        UniqueConstraint(
+            "company_id", "candidate_company_id", "match_type",
+            name="uq_company_match_candidate",
+        ),
+        CheckConstraint("company_id < candidate_company_id", name="ck_company_match_pair"),
+        CheckConstraint(
+            _check_in("match_type", MATCH_TYPES),
+            name="ck_company_match_type",
+        ),
+        CheckConstraint(
+            _check_in("status", MATCH_STATUSES),
+            name="ck_company_match_status",
+        ),
+        CheckConstraint(
+            "similarity >= 0 AND similarity <= 1",
+            name="ck_company_match_similarity",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    company_id: Mapped[int] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"), index=True
+    )
+    candidate_company_id: Mapped[int] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"), index=True
+    )
+    match_type: Mapped[str] = mapped_column(String(20))
+    similarity: Mapped[float] = mapped_column(Float)
+    reason: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(20), default="pending")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reviewed_by: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    review_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class CompanyFieldConflict(Base):
+    __tablename__ = "company_field_conflicts"
+    __table_args__ = (
+        UniqueConstraint(
+            "company_id", "field_name", "source_record_id",
+            name="uq_company_field_conflict_source",
+        ),
+        CheckConstraint(
+            _check_in("status", MATCH_STATUSES),
+            name="ck_company_field_conflict_status",
+        ),
+        ForeignKeyConstraint(
+            ["source_record_id", "company_id"],
+            ["source_records.id", "source_records.company_id"],
+            ondelete="RESTRICT",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    company_id: Mapped[int] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"), index=True
+    )
+    field_name: Mapped[str] = mapped_column(String(100))
+    existing_value: Mapped[dict | list | str | int | float | bool | None] = mapped_column(JSONB)
+    incoming_value: Mapped[dict | list | str | int | float | bool | None] = mapped_column(JSONB)
+    source_record_id: Mapped[int] = mapped_column(Integer, index=True)
+    status: Mapped[str] = mapped_column(String(20), default="pending")
+    resolved_value: Mapped[dict | list | str | int | float | bool | None] = mapped_column(
+        JSONB, nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reviewed_by: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class CompanyWebsiteCheck(Base):
+    __tablename__ = "company_website_checks"
+    __table_args__ = (
+        CheckConstraint(
+            _check_in("status", WEBSITE_CHECK_STATUSES),
+            name="ck_company_website_check_status",
+        ),
+        Index("ix_company_website_checks_latest", "company_id", "checked_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    company_id: Mapped[int] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"), index=True
+    )
+    website_url: Mapped[str] = mapped_column(String(1000))
+    final_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    status: Mapped[str] = mapped_column(String(20))
+    http_status: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    robots_allowed: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class CompanyQualitySnapshot(Base):
+    __tablename__ = "company_quality_snapshots"
+    __table_args__ = (
+        CheckConstraint(
+            "identity_completeness >= 0 AND identity_completeness <= 1",
+            name="ck_quality_identity_score",
+        ),
+        CheckConstraint(
+            "source_freshness >= 0 AND source_freshness <= 1",
+            name="ck_quality_source_freshness",
+        ),
+        CheckConstraint(
+            "website_validation >= 0 AND website_validation <= 1",
+            name="ck_quality_website_validation",
+        ),
+        CheckConstraint(
+            "evidence_coverage >= 0 AND evidence_coverage <= 1",
+            name="ck_quality_evidence_coverage",
+        ),
+        CheckConstraint(
+            "overall_score >= 0 AND overall_score <= 1",
+            name="ck_quality_overall_score",
+        ),
+        Index("ix_company_quality_latest", "company_id", "computed_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    company_id: Mapped[int] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"), index=True
+    )
+    identity_completeness: Mapped[float] = mapped_column(Float)
+    source_freshness: Mapped[float] = mapped_column(Float)
+    website_validation: Mapped[float] = mapped_column(Float)
+    evidence_coverage: Mapped[float] = mapped_column(Float)
+    overall_score: Mapped[float] = mapped_column(Float)
+    issues: Mapped[list] = mapped_column(JSONB, default=list)
+    computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ReviewQueueItem(Base):
+    __tablename__ = "review_queue_items"
+    __table_args__ = (
+        UniqueConstraint(
+            "company_id", "review_type", "subject_type", "subject_id",
+            name="uq_review_queue_subject",
+        ),
+        CheckConstraint(
+            _check_in("review_type", REVIEW_TYPES),
+            name="ck_review_queue_type",
+        ),
+        CheckConstraint(
+            _check_in("status", REVIEW_QUEUE_STATUSES),
+            name="ck_review_queue_status",
+        ),
+        CheckConstraint("priority >= 0", name="ck_review_queue_priority"),
+        Index("ix_review_queue_worklist", "status", "priority", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    company_id: Mapped[int] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"), index=True
+    )
+    review_type: Mapped[str] = mapped_column(String(40))
+    subject_type: Mapped[str] = mapped_column(String(50))
+    subject_id: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(20), default="pending")
+    priority: Mapped[int] = mapped_column(Integer, default=100)
+    reason: Mapped[str] = mapped_column(Text)
+    assigned_to: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ReviewDecision(Base):
+    __tablename__ = "review_decisions"
+    __table_args__ = (
+        CheckConstraint(
+            _check_in("decision", REVIEW_DECISIONS),
+            name="ck_review_decisions_decision",
+        ),
+        Index("ix_review_decisions_item_created", "review_item_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    review_item_id: Mapped[int] = mapped_column(
+        ForeignKey("review_queue_items.id", ondelete="CASCADE"), index=True
+    )
+    decision: Mapped[str] = mapped_column(String(30))
+    reviewer: Mapped[str] = mapped_column(String(200))
+    rationale: Mapped[str] = mapped_column(Text)
+    before_value: Mapped[dict | list | str | int | float | bool | None] = mapped_column(
+        JSONB, nullable=True
+    )
+    after_value: Mapped[dict | list | str | int | float | bool | None] = mapped_column(
+        JSONB, nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class CompanyAuditEvent(Base):
+    __tablename__ = "company_audit_events"
+    __table_args__ = (
+        Index("ix_company_audit_events_company_time", "company_id", "occurred_at"),
+        ForeignKeyConstraint(
+            ["source_record_id", "company_id"],
+            ["source_records.id", "source_records.company_id"],
+            ondelete="RESTRICT",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    company_id: Mapped[int] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"), index=True
+    )
+    entity_type: Mapped[str] = mapped_column(String(50))
+    entity_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    event_type: Mapped[str] = mapped_column(String(80))
+    actor: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    source_record_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    before_value: Mapped[dict | list | str | int | float | bool | None] = mapped_column(
+        JSONB, nullable=True
+    )
+    after_value: Mapped[dict | list | str | int | float | bool | None] = mapped_column(
+        JSONB, nullable=True
+    )
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+
+
 class SyncRun(Base):
     __tablename__ = "sync_runs"
 
