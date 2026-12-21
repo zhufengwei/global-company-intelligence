@@ -270,19 +270,15 @@ async def test_accepting_field_conflict_records_selected_incoming_value():
         status="pending",
         resolved_at=None,
     )
-    conflict = SimpleNamespace(
-        id=12,
+    conflict = CompanyFieldConflict(
         company_id=7,
         source_record_id=55,
         field_name="legal_name",
         status="pending",
         existing_value={"value": "Old Legal Name Ltd"},
         incoming_value={"value": "New Legal Name Ltd"},
-        resolved_at=None,
-        reviewed_by=None,
-        resolved_value=None,
-        notes=None,
     )
+    conflict.id = 12
     company = SimpleNamespace(
         id=7,
         legal_name="Old Legal Name Ltd",
