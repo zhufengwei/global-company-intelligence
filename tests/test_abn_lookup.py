@@ -142,3 +142,22 @@ async def test_search_validates_state_postcode_and_result_limit():
             await client.search_by_name("Example", max_results=201)
     finally:
         await client.close()
+
+
+
+def test_parse_abr_business_entity_and_gst_effective_dates():
+    xml = """<ABRPayloadSearchResults xmlns="http://abr.business.gov.au/ABRXMLSearch/">
+      <response><businessEntity>
+        <ABN><identifierValue>53004085616</identifierValue></ABN>
+        <entityStatus><entityStatusCode>Active</entityStatusCode></entityStatus>
+        <entityType><entityTypeCode>PRV</entityTypeCode><entityDescription>Australian Private Company</entityDescription></entityType>
+        <mainName><organisationName>Example Public Company Pty Ltd</organisationName></mainName>
+        <mainBusinessPhysicalAddress><stateCode>ACT</stateCode><postcode>2600</postcode></mainBusinessPhysicalAddress>
+        <goodsAndServicesTax><effectiveFrom>2020-01-01</effectiveFrom><effectiveTo>0001-01-01</effectiveTo></goodsAndServicesTax>
+      </businessEntity></response>
+    </ABRPayloadSearchResults>"""
+    company = parse_abn_response(xml)[0]
+    assert company["company_status"] == "Active"
+    assert company["company_type"] == "Australian Private Company"
+    assert company["registered_address"] == {"state": "ACT", "postcode": "2600"}
+    assert "GST status: Registered from 2020-01-01" in company["evidence_note"]
