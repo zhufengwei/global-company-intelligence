@@ -1,4 +1,5 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 
@@ -6,6 +7,7 @@ from app.scheduler import (
     SOURCE_CATALOG_SEEDS,
     next_scheduled_at,
     retry_delay_seconds,
+    requeue_stale_jobs,
 )
 
 
@@ -54,3 +56,66 @@ def test_source_catalog_keeps_unverified_sources_disabled():
         item for item in SOURCE_CATALOG_SEEDS
         if item["code"] == "companies_house_bulk_snapshot"
     )["schedule_kind"] == "monthly"
+
+
+
+class FakeSchedulerSession:
+    def __init__(self, jobs):
+        self.jobs = jobs
+        self.flush_count = 0
+
+    async def execute(self, statement):
+        return SimpleNamespace(scalars=lambda: iter(self.jobs))
+
+    async def flush(self):
+        self.flush_count += 1
+
+
+@pytest.mark.asyncio
+async def test_stale_running_job_is_requeued_with_checkpoint_preserved():
+    now = datetime(2026, 12, 21, 10, 0, tzinfo=timezone.utc)
+    checkpoint = {"page": 4, "last_seen_id": "ABC123"}
+    job = SimpleNamespace(
+        status="running",
+        locked_at=now - timedelta(minutes=30),
+        locked_by="worker-lost",
+        attempt_count=1,
+        max_attempts=3,
+        run_after=now,
+        finished_at=None,
+        error_class=None,
+        error_message=None,
+        checkpoint=checkpoint,
+    )
+    session = FakeSchedulerSession([job])
+    recovered = await requeue_stale_jobs(session, stale_after_seconds=900, now=now)
+    assert recovered == 1
+    assert job.status == "retry_wait"
+    assert job.locked_by is None
+    assert job.locked_at is None
+    assert job.run_after == now + timedelta(seconds=60)
+    assert job.checkpoint == checkpoint
+    assert job.error_class == "WorkerLeaseExpired"
+
+
+@pytest.mark.asyncio
+async def test_stale_job_at_max_attempts_is_failed():
+    now = datetime(2026, 12, 21, 10, 0, tzinfo=timezone.utc)
+    job = SimpleNamespace(
+        status="running",
+        locked_at=now - timedelta(hours=1),
+        locked_by="worker-lost",
+        attempt_count=3,
+        max_attempts=3,
+        run_after=now,
+        finished_at=None,
+        error_class=None,
+        error_message=None,
+        checkpoint={},
+    )
+    session = FakeSchedulerSession([job])
+    recovered = await requeue_stale_jobs(session, now=now)
+    assert recovered == 1
+    assert job.status == "failed"
+    assert job.finished_at == now
+    assert job.locked_by is None
