@@ -49,7 +49,6 @@ def _check_in(column: str, values: tuple[str, ...]) -> str:
 
 
 
-
 class Company(Base):
     __tablename__ = "companies"
     __table_args__ = (UniqueConstraint("country_code", "registry_id", name="uq_company_registry"),)
@@ -164,9 +163,7 @@ class ProductFit(Base):
     )
     sector_code: Mapped[str] = mapped_column(String(50), index=True)
     product_label: Mapped[str] = mapped_column(String(200))
-    source_record_id: Mapped[int] = mapped_column(
-        ForeignKey("source_records.id", ondelete="RESTRICT"), index=True
-    )
+    source_record_id: Mapped[int] = mapped_column(Integer, index=True)
     evidence_excerpt: Mapped[str] = mapped_column(Text)
     evidence_status: Mapped[str] = mapped_column(String(20), default="observed")
     review_status: Mapped[str] = mapped_column(String(20), default="pending")
@@ -212,9 +209,7 @@ class BuyingSignal(Base):
     )
     signal_type: Mapped[str] = mapped_column(String(50))
     title: Mapped[str | None] = mapped_column(String(500), nullable=True)
-    source_record_id: Mapped[int] = mapped_column(
-        ForeignKey("source_records.id", ondelete="RESTRICT"), index=True
-    )
+    source_record_id: Mapped[int] = mapped_column(Integer, index=True)
     evidence_excerpt: Mapped[str] = mapped_column(Text)
     evidence_status: Mapped[str] = mapped_column(String(20), default="observed")
     review_status: Mapped[str] = mapped_column(String(20), default="pending")
@@ -223,7 +218,6 @@ class BuyingSignal(Base):
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
-
 
 
 
