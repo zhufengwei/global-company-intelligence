@@ -20,15 +20,17 @@ from app.models import (
 
 async def _validate_evidence_source(
     session: AsyncSession, company_id: int, source_record_id: int
-) -> None:
+) -> str:
     result = await session.execute(
-        select(SourceRecord.id).where(
+        select(SourceRecord.source_type).where(
             SourceRecord.id == source_record_id,
             SourceRecord.company_id == company_id,
         )
     )
-    if result.scalar_one_or_none() is None:
+    source_type = result.scalar_one_or_none()
+    if source_type is None:
         raise ValueError("source_record_id must belong to the same company")
+    return source_type
 
 
 def _validate_evidence(
@@ -143,7 +145,9 @@ async def add_buying_signal(
         review_status=review_status,
         confidence=confidence,
     )
-    await _validate_evidence_source(session, company_id, source_record_id)
+    source_type = await _validate_evidence_source(session, company_id, source_record_id)
+    if source_type in {"official_registry", "official_bulk_register", "official_lei_registry"}:
+        raise ValueError("registry-only records cannot establish buying intent")
     record = BuyingSignal(
         company_id=company_id,
         source_record_id=source_record_id,
