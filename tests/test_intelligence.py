@@ -58,8 +58,11 @@ async def test_add_role_product_fit_and_signal_require_same_company_evidence():
     assert isinstance(signal, BuyingSignal)
     assert role.review_status == fit.review_status == signal.review_status == "pending"
     assert role.source_record_id == fit.source_record_id == signal.source_record_id == 11
-    assert len(session.added) == 3
-    assert session.flush_count == 3
+    assert sum(isinstance(item, (CompanyRole, ProductFit, BuyingSignal)) for item in session.added) == 3
+    assert sum(getattr(item, "event_type", None) in {
+        "company_role_created", "product_fit_created", "buying_signal_created"
+    } for item in session.added) == 3
+    assert session.flush_count == 6
 
 
 @pytest.mark.asyncio
