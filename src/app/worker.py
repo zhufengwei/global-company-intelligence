@@ -6,7 +6,6 @@ import os
 import socket
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -66,13 +65,13 @@ async def _run_companies_house_search(
     limit = int(parameters.get("limit", 100))
     if not 1 <= limit <= 10000:
         raise ValueError("Companies House search limit must be between 1 and 10000")
+    if not settings.companies_house_api_key:
+        raise ValueError("COMPANIES_HOUSE_API_KEY is required for this source")
     client = CompaniesHouseClient(
         settings.companies_house_api_key,
         settings.http_timeout_seconds,
         settings.http_user_agent,
     )
-    if not settings.companies_house_api_key:
-        raise ValueError("COMPANIES_HOUSE_API_KEY is required for this source")
     checkpoint = dict(job.checkpoint or {})
     offset = int(checkpoint.get("start_index", 0))
     seen = int(checkpoint.get("seen_count", 0))
@@ -277,11 +276,13 @@ def _resolve_bulk_files(
             snapshots = parse_snapshot_index(html)
             if not snapshots:
                 raise FileNotFoundError(f"No dated Companies House ZIP files in {source}")
-            latest_date = max(item.snapshot_date for item in snapshots)
-            expected = date.fromisoformat(snapshot_date) if snapshot_date else latest_date
-            if any(item.snapshot_date != expected for item in snapshots):
-                raise ValueError("The snapshot date does not match ZIP filenames")
-            return [source / item.filename for item in snapshots], expected.isoformat()
+            expected = date.fromisoformat(snapshot_date) if snapshot_date else max(
+                item.snapshot_date for item in snapshots
+            )
+            selected = [item for item in snapshots if item.snapshot_date == expected]
+            if not selected:
+                raise ValueError("No ZIP files match the requested snapshot date")
+            return [source / item.filename for item in selected], expected.isoformat()
         csv_files = sorted(source.glob("BasicCompanyData*.csv"))
         if csv_files:
             return csv_files, snapshot_date or date.today().isoformat()
