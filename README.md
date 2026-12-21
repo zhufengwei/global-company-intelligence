@@ -54,6 +54,17 @@ The worker claims jobs with row-level locking and `SKIP LOCKED`, enforces shared
 
 Only sources marked both `enabled=true` and `status=operational` can be claimed. The worker never activates a source. For scheduled sources, configure `default_parameters` before enabling a schedule. The Companies House bulk worker downloads the latest published snapshot to `data/companies_house` by default; mount a persistent data volume or set the `directory` job parameter before production use.
 
+### Docker worker process
+
+For a local Docker deployment, copy `.env.example` to `.env`, set `ADMIN_API_KEY` and any source credentials, then run:
+
+    docker compose up -d db
+    docker compose run --rm api alembic upgrade head
+    docker compose up -d api
+    docker compose --profile worker up -d worker
+
+The worker profile is opt-in. It shares the persistent `gci_data` volume with the API container; downloaded Companies House snapshots are stored under `/app/data/companies_house`. Do not enable a source until its credentials, parameters, terms and repeatable live test have been reviewed.
+
 ## Australian ABN Lookup adapter
 
 The ABN Lookup Web Services adapter requires an ABN Lookup GUID. Register for access, then set `ABN_LOOKUP_GUID` in the runtime environment. The source is seeded as discovered and disabled; it is not activated automatically.
