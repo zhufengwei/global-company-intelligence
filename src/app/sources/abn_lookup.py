@@ -7,7 +7,7 @@ from typing import Any
 
 import httpx
 
-BASE_URL = "https://abr.business.gov.au/abrxmlsearch/AbrXmlSearch.asmx"
+BASE_URL = "https://abr.business.gov.au/abrxmlsearch/"
 SOURCE_NAME = "Australian Business Register ABN Lookup"
 SOURCE_TYPE = "official_registry"
 STATE_CODES = ("ACT", "NSW", "NT", "QLD", "SA", "TAS", "VIC", "WA")
@@ -192,7 +192,7 @@ class AbnLookupClient:
             params[code] = (
                 "Y" if state_code is None or code == state_code.upper() else "N"
             )
-        xml_text = await self._get("/ABRSearchByNameSimple", params)
+        xml_text = await self._get("AbrXmlSearch.asmx/ABRSearchByNameSimple", params)
         return parse_abn_response(xml_text)[:max_results]
 
     async def search_by_abn(
@@ -206,6 +206,6 @@ class AbnLookupClient:
             "includeHistoricalDetails": "Y" if include_historical_details else "N",
             "authenticationGuid": self.guid.strip(),
         }
-        xml_text = await self._get("/ABRSearchByABN", params)
+        xml_text = await self._get("AbrXmlSearch.asmx/ABRSearchByABN", params)
         records = parse_abn_response(xml_text)
         return records[0] if records else None
