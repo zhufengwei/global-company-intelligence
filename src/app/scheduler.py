@@ -3,7 +3,7 @@
 import calendar
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import CollectionJob, DataSource
@@ -14,6 +14,7 @@ SOURCE_CATALOG_SEEDS = (
         "code": "companies_house_search",
         "name": "Companies House Search API",
         "source_url": "https://api.company-information.service.gov.uk",
+        "domain_key": "api.company-information.service.gov.uk",
         "country_code": "GB",
         "source_type": "official_registry",
         "access_method": "api",
@@ -29,6 +30,7 @@ SOURCE_CATALOG_SEEDS = (
         "code": "companies_house_bulk_snapshot",
         "name": "Companies House Free Company Data Product",
         "source_url": "https://download.companieshouse.gov.uk/en_output.html",
+        "domain_key": "download.companieshouse.gov.uk",
         "country_code": "GB",
         "source_type": "official_bulk_register",
         "access_method": "bulk",
@@ -44,6 +46,7 @@ SOURCE_CATALOG_SEEDS = (
         "code": "gleif_lei_search",
         "name": "GLEIF Global LEI Index API",
         "source_url": "https://api.gleif.org/api/v1",
+        "domain_key": "api.gleif.org",
         "country_code": None,
         "source_type": "official_lei_registry",
         "access_method": "api",
@@ -171,38 +174,55 @@ async def claim_next_job(
         .limit(50)
     )
     for job, source in result.all():
-        source_lock_result = await session.execute(
+        domain_count_result = await session.execute(
+            select(func.count(DataSource.id)).where(
+                DataSource.domain_key == source.domain_key
+            )
+        )
+        domain_count = domain_count_result.scalar_one()
+        domain_lock_result = await session.execute(
             select(DataSource)
-            .where(DataSource.id == source.id)
+            .where(DataSource.domain_key == source.domain_key)
+            .order_by(DataSource.id)
             .with_for_update(skip_locked=True)
         )
-        locked_source = source_lock_result.scalar_one_or_none()
+        domain_sources = domain_lock_result.scalars().all()
+        if len(domain_sources) != domain_count:
+            continue
+        locked_source = next(
+            (item for item in domain_sources if item.id == source.id), None
+        )
         if locked_source is None:
             continue
         min_interval = max(
-            locked_source.min_interval_seconds,
-            60.0 / locked_source.max_requests_per_minute,
+            max(item.min_interval_seconds for item in domain_sources),
+            60.0 / min(item.max_requests_per_minute for item in domain_sources),
         )
-        if locked_source.last_request_at and now < locked_source.last_request_at + timedelta(
-            seconds=min_interval
-        ):
+        last_request_at = max(
+            (item.last_request_at for item in domain_sources if item.last_request_at),
+            default=None,
+        )
+        if last_request_at and now < last_request_at + timedelta(seconds=min_interval):
             continue
+        max_concurrency = min(item.max_concurrency for item in domain_sources)
         running_result = await session.execute(
             select(CollectionJob.id)
+            .join(DataSource, DataSource.id == CollectionJob.source_id)
             .where(
-                CollectionJob.source_id == locked_source.id,
+                DataSource.domain_key == source.domain_key,
                 CollectionJob.status == "running",
             )
-            .limit(locked_source.max_concurrency)
+            .limit(max_concurrency)
         )
-        if len(running_result.scalars().all()) >= locked_source.max_concurrency:
+        if len(running_result.scalars().all()) >= max_concurrency:
             continue
         job.status = "running"
         job.attempt_count += 1
         job.locked_by = worker_id
         job.locked_at = now
         job.started_at = job.started_at or now
-        locked_source.last_request_at = now
+        for domain_source in domain_sources:
+            domain_source.last_request_at = now
         await session.flush()
         return job
     return None
