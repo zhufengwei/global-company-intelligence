@@ -71,9 +71,9 @@ def test_parser_does_not_ingest_personal_only_names():
 @pytest.mark.asyncio
 @respx.mock
 async def test_search_by_name_uses_guid_state_and_postcode_filters():
-    route = respx.get(
-        f"{BASE_URL}AbrXmlSearch.asmx/ABRSearchByNameSimple"
-    ).mock(return_value=httpx.Response(200, text=SAMPLE_XML))
+    route = respx.post(BASE_URL).mock(
+        return_value=httpx.Response(200, text=SAMPLE_XML)
+    )
     client = AbnLookupClient("test-guid", min_request_interval_seconds=0)
     try:
         records = await client.search_by_name(
@@ -83,13 +83,13 @@ async def test_search_by_name_uses_guid_state_and_postcode_filters():
             postcode="2000",
         )
         assert route.called
-        params = route.calls.last.request.url.params
-        assert params["name"] == "Example Holdings"
-        assert params["guid"] == "test-guid"
-        assert params["postcode"] == "2000"
-        assert params["NSW"] == "Y"
-        assert params["VIC"] == "N"
-        assert params["activeOnly"] == "Y"
+        body = route.calls.last.request.content.decode()
+        assert "<ABRSearchByNameAdvanced" in body
+        assert "<name>Example Holdings</name>" in body
+        assert "<authenticationGuid>test-guid</authenticationGuid>" in body
+        assert "<postcode>2000</postcode>" in body
+        assert "<NSW>Y</NSW>" in body
+        assert "<VIC>N</VIC>" in body
         assert len(records) == 1
     finally:
         await client.close()
@@ -98,16 +98,17 @@ async def test_search_by_name_uses_guid_state_and_postcode_filters():
 @pytest.mark.asyncio
 @respx.mock
 async def test_search_by_abn_validates_checksum_and_uses_authentication_guid():
-    route = respx.get(
-        f"{BASE_URL}AbrXmlSearch.asmx/ABRSearchByABN"
-    ).mock(return_value=httpx.Response(200, text=SAMPLE_XML))
+    route = respx.post(BASE_URL).mock(
+        return_value=httpx.Response(200, text=SAMPLE_XML)
+    )
     client = AbnLookupClient("test-guid", min_request_interval_seconds=0)
     try:
         record = await client.search_by_abn("53 004 085 616")
         assert route.called
-        params = route.calls.last.request.url.params
-        assert params["searchString"] == "53004085616"
-        assert params["authenticationGuid"] == "test-guid"
+        body = route.calls.last.request.content.decode()
+        assert "<ABRSearchByABN" in body
+        assert "<searchString>53004085616</searchString>" in body
+        assert "<authenticationGuid>test-guid</authenticationGuid>" in body
         assert record["registry_id"] == "ABN:53004085616"
         with pytest.raises(ValueError, match="valid 11-digit"):
             await client.search_by_abn("12345678901")
@@ -120,9 +121,7 @@ async def test_search_by_abn_validates_checksum_and_uses_authentication_guid():
 async def test_rate_limit_is_reported_and_missing_guid_fails_closed():
     with pytest.raises(ValueError, match="GUID is required"):
         AbnLookupClient("")
-    respx.get(
-        f"{BASE_URL}AbrXmlSearch.asmx/ABRSearchByNameSimple"
-    ).mock(return_value=httpx.Response(429))
+    respx.post(BASE_URL).mock(return_value=httpx.Response(429))
     client = AbnLookupClient("test-guid", min_request_interval_seconds=0)
     try:
         with pytest.raises(RuntimeError, match="HTTP 429"):
