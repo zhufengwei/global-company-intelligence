@@ -14,6 +14,7 @@ from app.review import (
     assess_company_match,
     compute_company_quality,
     create_match_candidate,
+    get_company_audit_trail,
     record_field_conflict,
     record_website_check,
     resolve_review_item,
@@ -298,3 +299,17 @@ async def test_accepting_field_conflict_records_selected_incoming_value():
     assert conflict.status == "accepted"
     assert conflict.resolved_value == {"value": "New Legal Name Ltd"}
     assert conflict.resolved_at == now
+
+
+
+@pytest.mark.asyncio
+async def test_audit_trail_retrieval_is_company_scoped_and_bounded():
+    events = [
+        SimpleNamespace(id=3, event_type="review_accepted"),
+        SimpleNamespace(id=2, event_type="buying_signal_created"),
+    ]
+    session = FakeSession(responses=[FakeResult(scalars=events)])
+    result = await get_company_audit_trail(session, company_id=7, limit=20)
+    assert result == events
+    with pytest.raises(ValueError, match="limit"):
+        await get_company_audit_trail(session, company_id=7, limit=0)
