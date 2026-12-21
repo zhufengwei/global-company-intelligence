@@ -117,11 +117,15 @@ async def seed_sources(session: AsyncSession) -> tuple[int, int]:
                 enabled=False,
             )
             session.add(source)
+            if source.schedule_kind != "manual":
+                source.next_run_at = datetime.now(timezone.utc)
             created += 1
             continue
         for field, value in seed.items():
             if field not in {"code", "schedule_kind", "default_parameters"}:
                 setattr(source, field, value)
+        if source.schedule_kind != "manual" and source.next_run_at is None:
+            source.next_run_at = datetime.now(timezone.utc)
         updated += 1
     await session.flush()
     return created, updated
