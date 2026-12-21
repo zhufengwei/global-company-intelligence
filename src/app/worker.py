@@ -16,6 +16,7 @@ from app.models import CollectionJob, DataSource
 from app.scheduler import (
     claim_next_job,
     complete_job,
+    enqueue_due_jobs,
     fail_job,
     heartbeat_job,
     requeue_stale_jobs,
@@ -565,6 +566,7 @@ async def run_worker(
     while True:
         async with SessionLocal() as session:
             await requeue_stale_jobs(session)
+            await enqueue_due_jobs(session)
             await session.commit()
         processed = await run_worker_once(worker_id)
         if once:
