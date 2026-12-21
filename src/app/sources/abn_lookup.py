@@ -62,6 +62,20 @@ def _parse_entity(node: ET.Element) -> dict[str, Any] | None:
     postcode = _first_text(node, {"postcode"})
     gst_status = _first_text(node, {"GSTStatus", "gstStatus"})
     gst_from = _first_text(node, {"GSTStatusFromDate", "gstStatusFromDate"})
+    if not gst_status:
+        gst_node = next(
+            (element for element in node.iter() if _local_name(element.tag) == "goodsAndServicesTax"),
+            None,
+        )
+        if gst_node is not None:
+            gst_from = _first_text(gst_node, {"effectiveFrom"})
+            gst_to = _first_text(gst_node, {"effectiveTo"})
+            if gst_from and gst_from != "0001-01-01":
+                gst_status = (
+                    "Registered"
+                    if not gst_to or gst_to == "0001-01-01"
+                    else "Not currently registered"
+                )
 
     address = {}
     if state:
