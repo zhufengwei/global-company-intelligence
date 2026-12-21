@@ -1,5 +1,5 @@
 from datetime import date, datetime, timezone
-from sqlalchemy import CheckConstraint, Date, DateTime, Float, ForeignKey, ForeignKeyConstraint, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, Float, ForeignKey, ForeignKeyConstraint, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -218,6 +218,108 @@ class BuyingSignal(Base):
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+
+DATA_SOURCE_STATUSES = ("discovered", "validated", "operational", "paused", "blocked")
+DATA_SOURCE_ACCESS_METHODS = ("api", "browser", "bulk", "manual")
+SCHEDULE_KINDS = ("manual", "daily", "weekly", "monthly")
+COLLECTION_JOB_STATUSES = (
+    "queued",
+    "running",
+    "retry_wait",
+    "completed",
+    "failed",
+    "cancelled",
+)
+
+
+class DataSource(Base):
+    __tablename__ = "data_sources"
+    __table_args__ = (
+        UniqueConstraint("code", name="uq_data_sources_code"),
+        CheckConstraint(
+            _check_in("status", DATA_SOURCE_STATUSES),
+            name="ck_data_sources_status",
+        ),
+        CheckConstraint(
+            _check_in("access_method", DATA_SOURCE_ACCESS_METHODS),
+            name="ck_data_sources_access_method",
+        ),
+        CheckConstraint(
+            _check_in("schedule_kind", SCHEDULE_KINDS),
+            name="ck_data_sources_schedule_kind",
+        ),
+        CheckConstraint("min_interval_seconds > 0", name="ck_data_sources_min_interval"),
+        CheckConstraint(
+            "max_requests_per_minute > 0",
+            name="ck_data_sources_requests_per_minute",
+        ),
+        CheckConstraint("max_concurrency > 0", name="ck_data_sources_max_concurrency"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    code: Mapped[str] = mapped_column(String(80))
+    name: Mapped[str] = mapped_column(String(200))
+    source_url: Mapped[str] = mapped_column(String(2000))
+    country_code: Mapped[str | None] = mapped_column(String(2), nullable=True, index=True)
+    source_type: Mapped[str] = mapped_column(String(80))
+    access_method: Mapped[str] = mapped_column(String(20))
+    terms_url: Mapped[str | None] = mapped_column(String(2000), nullable=True)
+    robots_required: Mapped[bool] = mapped_column(Boolean, default=False)
+    min_interval_seconds: Mapped[float] = mapped_column(Float, default=1.0)
+    max_requests_per_minute: Mapped[int] = mapped_column(Integer, default=60)
+    max_concurrency: Mapped[int] = mapped_column(Integer, default=1)
+    schedule_kind: Mapped[str] = mapped_column(String(20), default="manual")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    status: Mapped[str] = mapped_column(String(20), default="discovered")
+    covered_sector_codes: Mapped[list] = mapped_column(JSONB, default=list)
+    default_parameters: Mapped[dict] = mapped_column(JSONB, default=dict)
+    next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_request_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+
+class CollectionJob(Base):
+    __tablename__ = "collection_jobs"
+    __table_args__ = (
+        CheckConstraint(
+            _check_in("status", COLLECTION_JOB_STATUSES),
+            name="ck_collection_jobs_status",
+        ),
+        CheckConstraint(
+            "attempt_count >= 0 AND max_attempts >= 1 AND priority >= 0",
+            name="ck_collection_jobs_attempts",
+        ),
+        Index("ix_collection_jobs_claim", "status", "run_after", "priority"),
+        Index("ix_collection_jobs_source_status", "source_id", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    source_id: Mapped[int] = mapped_column(
+        ForeignKey("data_sources.id", ondelete="CASCADE"), index=True
+    )
+    job_type: Mapped[str] = mapped_column(String(80))
+    status: Mapped[str] = mapped_column(String(20), default="queued")
+    priority: Mapped[int] = mapped_column(Integer, default=100)
+    run_after: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    attempt_count: Mapped[int] = mapped_column(Integer, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=3)
+    parameters: Mapped[dict] = mapped_column(JSONB, default=dict)
+    checkpoint: Mapped[dict] = mapped_column(JSONB, default=dict)
+    metrics: Mapped[dict] = mapped_column(JSONB, default=dict)
+    error_class: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    locked_by: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
 
 
 
