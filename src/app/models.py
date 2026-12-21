@@ -400,8 +400,8 @@ class CompanyFieldConflict(Base):
         ForeignKey("companies.id", ondelete="CASCADE"), index=True
     )
     field_name: Mapped[str] = mapped_column(String(100))
-    existing_value: Mapped[dict | list | str | int | float | bool | None] = mapped_column(JSONB)
-    incoming_value: Mapped[dict | list | str | int | float | bool | None] = mapped_column(JSONB)
+    existing_value: Mapped[dict] = mapped_column(JSONB)
+    incoming_value: Mapped[dict] = mapped_column(JSONB)
     source_record_id: Mapped[int] = mapped_column(Integer, index=True)
     status: Mapped[str] = mapped_column(String(20), default="pending")
     resolved_value: Mapped[dict | list | str | int | float | bool | None] = mapped_column(
