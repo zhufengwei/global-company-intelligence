@@ -10,6 +10,10 @@ depends_on = None
 
 
 def upgrade() -> None:
+    op.create_unique_constraint(
+        "uq_source_record_id_company", "source_records", ["id", "company_id"]
+    )
+
     op.create_table(
         "company_roles",
         sa.Column("id", sa.Integer(), primary_key=True),
@@ -24,7 +28,9 @@ def upgrade() -> None:
         sa.Column("notes", sa.Text(), nullable=True),
         sa.ForeignKeyConstraint(["company_id"], ["companies.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(
-            ["source_record_id"], ["source_records.id"], ondelete="RESTRICT"
+            ["source_record_id", "company_id"],
+            ["source_records.id", "source_records.company_id"],
+            ondelete="RESTRICT",
         ),
         sa.UniqueConstraint(
             "company_id", "role_code", "source_record_id",
@@ -66,7 +72,9 @@ def upgrade() -> None:
         sa.Column("notes", sa.Text(), nullable=True),
         sa.ForeignKeyConstraint(["company_id"], ["companies.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(
-            ["source_record_id"], ["source_records.id"], ondelete="RESTRICT"
+            ["source_record_id", "company_id"],
+            ["source_records.id", "source_records.company_id"],
+            ondelete="RESTRICT",
         ),
         sa.UniqueConstraint(
             "company_id", "sector_code", "product_label", "source_record_id",
@@ -112,7 +120,9 @@ def upgrade() -> None:
         sa.Column("notes", sa.Text(), nullable=True),
         sa.ForeignKeyConstraint(["company_id"], ["companies.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(
-            ["source_record_id"], ["source_records.id"], ondelete="RESTRICT"
+            ["source_record_id", "company_id"],
+            ["source_records.id", "source_records.company_id"],
+            ondelete="RESTRICT",
         ),
         sa.UniqueConstraint(
             "company_id", "signal_type", "source_record_id",
@@ -159,3 +169,6 @@ def downgrade() -> None:
     op.drop_index("ix_company_roles_source_record_id", table_name="company_roles")
     op.drop_index("ix_company_roles_company_id", table_name="company_roles")
     op.drop_table("company_roles")
+    op.drop_constraint(
+        "uq_source_record_id_company", "source_records", type_="unique"
+    )
