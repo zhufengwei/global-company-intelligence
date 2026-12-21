@@ -242,6 +242,8 @@ async def complete_job(
     if checkpoint is not None:
         job.checkpoint = checkpoint
     job.finished_at = now
+    job.error_class = None
+    job.error_message = None
     job.locked_by = None
     job.locked_at = None
     source_result = await session.execute(
@@ -278,6 +280,19 @@ async def fail_job(
         job.finished_at = now
     await session.flush()
 
+
+
+async def heartbeat_job(
+    session: AsyncSession,
+    job: CollectionJob,
+    *,
+    worker_id: str,
+    now: datetime | None = None,
+) -> None:
+    if job.status != "running" or job.locked_by != worker_id:
+        raise ValueError("only the job's current worker may extend its lease")
+    job.locked_at = now or datetime.now(timezone.utc)
+    await session.flush()
 
 
 async def requeue_stale_jobs(
