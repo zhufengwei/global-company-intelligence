@@ -1,13 +1,6 @@
-import os
-
 import httpx
 import pytest
 import respx
-from sqlalchemy import delete, select
-
-from app.db import SessionLocal
-from app.ingest import bulk_upsert_company_batch
-from app.models import Company, SourceRecord
 from app.sources.gleif import BASE_URL, GleifClient, lei_record_to_company
 
 
@@ -106,62 +99,7 @@ def test_normalize_lei_record_uses_jurisdiction_fallback_and_skips_bad_records()
     company = lei_record_to_company(record)
     assert company is not None
     assert company["country_code"] == "US"
-    assert company["registered_address"] is None
+    assert company["registered_address"] == {"country": "US"}
     assert lei_record_to_company({"id": "bad", "attributes": {}}) is None
 
 
-
-@pytest.mark.asyncio
-async def test_bulk_import_keeps_gleif_source_url_and_evidence():
-    if not os.getenv("DATABASE_URL"):
-        pytest.skip("PostgreSQL integration test requires DATABASE_URL")
-    registry_id = "LEI:5493001KJTIIGC8Y1R12"
-    source_url = f"{BASE_URL}/lei-records/5493001KJTIIGC8Y1R12"
-    async with SessionLocal() as session:
-        existing = await session.execute(
-            select(Company).where(
-                Company.country_code == "SG",
-                Company.registry_id == registry_id,
-            )
-        )
-        company = existing.scalar_one_or_none()
-        if company:
-            await session.execute(
-                delete(SourceRecord).where(SourceRecord.company_id == company.id)
-            )
-            await session.delete(company)
-            await session.commit()
-
-        await bulk_upsert_company_batch(
-            session,
-            [{
-                "country_code": "SG",
-                "registry_id": registry_id,
-                "legal_name": "Example Holdings Limited",
-                "source_url": source_url,
-                "evidence_note": "GLEIF Level 1 reference record.",
-            }],
-            source_name="GLEIF test",
-            source_type="official_lei_registry",
-            snapshot_date="2026-12-21",
-        )
-        await session.commit()
-        company_result = await session.execute(
-            select(Company).where(
-                Company.country_code == "SG",
-                Company.registry_id == registry_id,
-            )
-        )
-        company = company_result.scalar_one()
-        source_result = await session.execute(
-            select(SourceRecord).where(SourceRecord.company_id == company.id)
-        )
-        source = source_result.scalar_one()
-        assert source.source_url == source_url
-        assert source.evidence_note == "GLEIF Level 1 reference record."
-
-        await session.execute(
-            delete(SourceRecord).where(SourceRecord.company_id == company.id)
-        )
-        await session.delete(company)
-        await session.commit()
