@@ -124,17 +124,19 @@ async def bulk_upsert_company_batch(
         SourceRecord(
             company_id=company_ids[row["registry_id"]],
             source_name=source_name,
-            source_url=(
+            source_url=row.get("source_url")
+            or (
                 "https://find-and-update.company-information.service.gov.uk/company/"
                 f"{row['registry_id']}"
             ),
             source_type=source_type,
-            evidence_note=(
+            evidence_note=row.get("evidence_note")
+            or (
                 f"Companies House Free Company Data Product snapshot: {snapshot_date}. "
                 "The official snapshot covers live companies, not the full historical register."
             ),
         )
-        for row in records
+        for row in unique_rows.values()
     ]
     session.add_all(source_records)
     inserted_count = len(set(registry_ids) - existing_ids)

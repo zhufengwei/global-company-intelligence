@@ -10,6 +10,9 @@ from app.ingest import add_source_record, bulk_upsert_company_batch, upsert_comp
 from app.models import SyncRun
 from app.sources.browser import BrowserSource
 from app.sources.companies_house import CompaniesHouseClient
+from app.sources.gleif import SOURCE_NAME as GLEIF_SOURCE_NAME
+from app.sources.gleif import SOURCE_TYPE as GLEIF_SOURCE_TYPE
+from app.sources.gleif import GleifClient, lei_record_to_company
 from app.sources.companies_house_bulk import (
     discover_latest_snapshot,
     download_snapshot_file,
@@ -75,6 +78,86 @@ async def discover_uk(query: str, limit: int) -> None:
             run.inserted_count = inserted
             run.finished_at = datetime.now(timezone.utc)
             await session.commit()
+    finally:
+        await client.close()
+
+
+async def discover_gleif(name: str, limit: int, page_size: int = 100) -> None:
+    settings = get_settings()
+    client = GleifClient(
+        timeout=settings.http_timeout_seconds,
+        user_agent=settings.http_user_agent,
+    )
+    try:
+        async with SessionLocal() as session:
+            run = SyncRun(
+                source_name="gleif_lei_search",
+                query_parameters={"name": name, "limit": limit, "page_size": page_size},
+            )
+            session.add(run)
+            await session.flush()
+            buffers: dict[str, list[dict]] = {}
+            seen = inserted = updated = 0
+            page_number = 1
+
+            async def flush_buffers() -> None:
+                nonlocal inserted, updated
+                for rows in buffers.values():
+                    if not rows:
+                        continue
+                    _, batch_inserted, batch_updated = await bulk_upsert_company_batch(
+                        session,
+                        rows,
+                        source_name=GLEIF_SOURCE_NAME,
+                        source_type=GLEIF_SOURCE_TYPE,
+                        snapshot_date=date.today().isoformat(),
+                    )
+                    inserted += batch_inserted
+                    updated += batch_updated
+                    run.seen_count = seen
+                    run.inserted_count = inserted
+                    run.updated_count = updated
+                    rows.clear()
+                    await session.commit()
+
+            try:
+                while seen < limit:
+                    payload = await client.search_lei_records(
+                        name,
+                        page_number=page_number,
+                        page_size=min(page_size, limit - seen),
+                    )
+                    records = payload.get("data", [])
+                    if not records:
+                        break
+                    for record in records:
+                        row = lei_record_to_company(record)
+                        if row is None:
+                            continue
+                        country_rows = buffers.setdefault(row["country_code"], [])
+                        country_rows.append(row)
+                        seen += 1
+                        if len(country_rows) >= 500:
+                            await flush_buffers()
+                        if seen >= limit:
+                            break
+                    pagination = (payload.get("meta") or {}).get("pagination") or {}
+                    if page_number >= pagination.get("lastPage", page_number + 1):
+                        break
+                    page_number += 1
+                await flush_buffers()
+                run.status = "completed"
+            except Exception as exc:
+                await flush_buffers()
+                run.status = "failed"
+                run.error_message = str(exc)[:4000]
+                raise
+            finally:
+                run.seen_count = seen
+                run.inserted_count = inserted
+                run.updated_count = updated
+                run.finished_at = datetime.now(timezone.utc)
+                await session.commit()
     finally:
         await client.close()
 
@@ -204,6 +287,10 @@ async def main() -> None:
     search = commands.add_parser("discover-uk")
     search.add_argument("--query", required=True)
     search.add_argument("--limit", type=int, default=100)
+    gleif = commands.add_parser("discover-gleif")
+    gleif.add_argument("--name", required=True, help="Legal entity name to search in GLEIF")
+    gleif.add_argument("--limit", type=int, default=100)
+    gleif.add_argument("--page-size", type=int, default=100)
     download = commands.add_parser("download-uk-snapshot")
     download.add_argument("--directory", default="data/companies_house")
     browser = commands.add_parser("browse-public")
@@ -224,6 +311,10 @@ async def main() -> None:
         if args.limit < 1:
             raise SystemExit("--limit must be at least 1")
         await discover_uk(args.query, args.limit)
+    elif args.command == "discover-gleif":
+        if args.limit < 1 or not 1 <= args.page_size <= 200:
+            raise SystemExit("--limit must be positive and --page-size must be between 1 and 200")
+        await discover_gleif(args.name, args.limit, args.page_size)
     elif args.command == "download-uk-snapshot":
         await download_uk_snapshot(args.directory)
     elif args.command == "browse-public":

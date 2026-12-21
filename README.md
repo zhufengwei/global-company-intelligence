@@ -29,6 +29,12 @@ The official Free Company Data Product is a snapshot of live companies, not a co
 6. Install dev dependencies with pip install -e '.[dev]'.
 7. Run pytest.
 
+Search GLEIF's public LEI reference data by legal-entity name (no API key is required):
+
+    python -m app.cli discover-gleif --name "Example Holdings" --limit 100 --page-size 100
+
+The GLEIF adapter stores LEIs in a namespaced registry ID (LEI:<code>) and records the API record URL as provenance. It imports legal name, LEI status, legal form and legal address where supplied. The API supports page sizes up to 200 and is rate-limited; keep request volume bounded. LEI coverage is not universal, and an absent LEI is not evidence that a company does not exist. GLEIF reference data establishes legal-entity identity details only; it does not establish products, customer role or buying intent.
+
 Download the newest official snapshot:
 
     python -m app.cli download-uk-snapshot --directory data/companies_house
