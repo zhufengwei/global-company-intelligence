@@ -7,13 +7,13 @@ from app.models import BuyingSignal, CompanyRole, ProductFit
 
 
 class FakeSession:
-    def __init__(self, source_id: int | None = 11):
-        self.source_id = source_id
+    def __init__(self, source_type: str | None = "company_website"):
+        self.source_type = source_type
         self.added = []
         self.flush_count = 0
 
     async def execute(self, statement):
-        return SimpleNamespace(scalar_one_or_none=lambda: self.source_id)
+        return SimpleNamespace(scalar_one_or_none=lambda: self.source_type)
 
     def add(self, record):
         self.added.append(record)
@@ -64,7 +64,7 @@ async def test_add_role_product_fit_and_signal_require_same_company_evidence():
 
 @pytest.mark.asyncio
 async def test_qualification_records_reject_unlinked_or_cross_company_evidence():
-    session = FakeSession(source_id=None)
+    session = FakeSession(source_type=None)
     with pytest.raises(ValueError, match="same company"):
         await add_buying_signal(
             session,
@@ -121,3 +121,17 @@ async def test_qualification_records_reject_unknown_codes_and_empty_evidence():
             evidence_excerpt="Evidence.",
             confidence=1.5,
         )
+
+
+@pytest.mark.asyncio
+async def test_registry_sources_cannot_be_used_as_buying_intent_evidence():
+    session = FakeSession(source_type="official_lei_registry")
+    with pytest.raises(ValueError, match="registry-only"):
+        await add_buying_signal(
+            session,
+            company_id=7,
+            source_record_id=11,
+            signal_type="supplier_search",
+            evidence_excerpt="The company is registered and active.",
+        )
+    assert session.added == []
