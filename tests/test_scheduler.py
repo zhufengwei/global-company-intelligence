@@ -7,6 +7,7 @@ from app.scheduler import (
     SOURCE_CATALOG_SEEDS,
     next_scheduled_at,
     fail_job,
+    heartbeat_job,
     retry_delay_seconds,
     requeue_stale_jobs,
     seed_sources,
@@ -187,3 +188,20 @@ async def test_failed_job_persists_error_and_checkpoint_for_retry():
     assert job.error_message == "temporary upstream error"
     assert job.checkpoint == checkpoint
     assert job.locked_by is None
+
+
+
+@pytest.mark.asyncio
+async def test_only_current_worker_can_extend_running_job_lease():
+    now = datetime(2026, 12, 21, 10, 0, tzinfo=timezone.utc)
+    job = SimpleNamespace(status="running", locked_by="worker-1", locked_at=now)
+    session = FakeSchedulerSession([])
+    await heartbeat_job(
+        session,
+        job,
+        worker_id="worker-1",
+        now=now + timedelta(minutes=1),
+    )
+    assert job.locked_at == now + timedelta(minutes=1)
+    with pytest.raises(ValueError, match="current worker"):
+        await heartbeat_job(session, job, worker_id="worker-2", now=now)
