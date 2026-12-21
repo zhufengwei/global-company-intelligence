@@ -1,5 +1,5 @@
 from datetime import date, datetime, timezone
-from sqlalchemy import CheckConstraint, Date, DateTime, Float, ForeignKey, ForeignKeyConstraint, Integer, String, Text, UniqueConstraint
+from sqlalchemy import CheckConstraint, Date, DateTime, Float, ForeignKey, ForeignKeyConstraint, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -178,6 +178,7 @@ class ProductFit(Base):
 class BuyingSignal(Base):
     __tablename__ = "buying_signals"
     __table_args__ = (
+        Index("ix_buying_signals_review_queue", "review_status", "observed_at"),
         UniqueConstraint(
             "company_id", "signal_type", "source_record_id",
             name="uq_buying_signal_source",
