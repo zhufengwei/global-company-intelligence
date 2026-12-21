@@ -38,7 +38,7 @@ Seed the initial source catalog and enqueue jobs whose configured schedule is du
 
 Seeded sources start as disabled and discovered. They must not be marked operational or scheduled until a repeatable live test and terms/access review have succeeded. The catalog stores access method, country, source type, robots policy, terms URL, request limits, concurrency and schedule metadata.
 
-The database-backed queue supports daily, weekly and calendar-month schedules, bounded source concurrency, per-source request pacing, retry backoff, error classification, metrics and JSON checkpoints for resumable workers. Enqueueing jobs does not itself run a collection worker; an operator-managed worker must claim a job, execute the registered adapter, then mark it complete or failed. Jobs are never allowed to execute arbitrary commands or URLs from database fields.
+The database-backed queue supports daily, weekly and calendar-month schedules, bounded source concurrency, per-source request pacing, retry backoff, stale-worker recovery, error classification, metrics and JSON checkpoints for resumable workers. Enqueueing jobs does not itself run a collection worker; an operator-managed worker must claim a job, execute the appropriate adapter, then mark it complete or failed. Jobs are never allowed to execute arbitrary commands or URLs from database fields. Recover expired worker leases with `python -m app.cli recover-stale-jobs --stale-after-seconds 900`.
 
 ## Local development
 
