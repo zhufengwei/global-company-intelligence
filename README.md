@@ -46,9 +46,9 @@ Example:
 
     python -m app.cli discover-au --name "Example Industrial" --state NSW --postcode 2000 --limit 100
 
-The name-search endpoint does not expose a page-number cursor. The adapter caps one request at 200 results and supports state/postcode segmentation for narrower searches. It applies a conservative local request interval and validates ABN checksums before ABN-specific lookups.
+The official name-search web service does not expose a page-number cursor and the ABR says its web-service name search has no upper result limit. This client deliberately caps each response at 500 records and supports state/postcode segmentation. ABR does not publish a numeric rate limit; the adapter applies a conservative local interval of 1.5 seconds (a local safety setting, not an ABR quota) and validates ABN checksums before ABN-specific lookups.
 
-The adapter stores ABN, organisation name, entity type/status and the state/postcode fields returned by the public service. It deliberately excludes individual-only names and does not infer street addresses, phone numbers or ANZSIC industry codes. A live test cannot be completed until a valid GUID is configured.
+The adapter stores ABN, organisation name, entity type/status, GST effective status and the state/postcode fields returned by the public service. It deliberately excludes individual-only names and does not infer street addresses, phone numbers or ANZSIC industry codes. See the [ABN Lookup Web Services](https://abr.business.gov.au/Documentation/WebServiceMethods) and [ABR public-information field list](https://www.abr.gov.au/business-super-funds-charities/applying-abn/your-abn-details-abr). A live test cannot be completed until a valid GUID is configured.
 
 ## Internal operations API and dashboard
 
