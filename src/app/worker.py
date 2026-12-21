@@ -4,6 +4,7 @@ import asyncio
 import logging
 import os
 import socket
+import uuid
 from datetime import date
 from pathlib import Path
 
@@ -570,7 +571,7 @@ async def run_worker(
 ) -> None:
     if poll_seconds < 0.5:
         raise ValueError("poll_seconds must be at least 0.5")
-    worker_id = worker_id or f"{socket.gethostname()}:{os.getpid()}"
+    worker_id = worker_id or f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
     if not worker_id.strip():
         raise ValueError("worker_id must not be empty")
     while True:
