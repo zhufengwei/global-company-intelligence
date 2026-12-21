@@ -9,6 +9,16 @@ A source-traceable company discovery and intelligence system for five fixed sect
 3. Buying-signal pool: separately evidenced expansion, launches, replenishment, supplier searches, outsourcing and hiring. Inferred opportunities remain hypotheses until verified.
 4. China manufacturer pool: domestic factories and evidenced capabilities, separate from overseas prospects.
 
+## Prospect qualification data model
+
+Company roles, product fit and buying signals are separate evidence-backed records:
+
+- Roles describe a company's observed channel or business position (importer, distributor, wholesaler, manufacturer, OEM/ODM brand, integrator, installer, retailer or service/repair channel).
+- Product fit uses only the five fixed target sectors: power accessories, solar PV/BOS accessories, heat-pump components, machine-tool machining and energy-storage accessories.
+- Buying signals cover new products, expansion, replenishment, supplier searches, outsourcing, hiring and tender/award notices. A role or product fit alone is never a buying signal.
+
+Every qualification record must reference a source record belonging to the same company, include an evidence excerpt, confidence from 0 to 1, evidence status (observed, inferred or verified) and review status (pending, accepted or rejected). Database constraints enforce allowed codes, confidence bounds and source/company ownership. Inferred opportunities remain hypotheses until reviewed; a registry record alone cannot create buying intent.
+
 ## Principles
 
 Prefer official registries, company websites, public procurement notices and lawful public directories. Preserve source URL, type, retrieval time and evidence notes. Distinguish registry facts, company claims, third-party evidence and analyst inference. Never fabricate records or buying intent. Respect source terms, privacy laws, rate limits and access controls. SIC codes are discovery filters, not proof of products or demand.
