@@ -263,12 +263,12 @@ class AbnLookupClient:
         if not is_valid_abn(digits):
             raise ValueError("ABN must be a valid 11-digit Australian Business Number")
         operation_xml = (
-            f'<ABRSearchByABN xmlns="{ABR_NAMESPACE}">'
+            f'<SearchByABNv202001 xmlns="{ABR_NAMESPACE}">'
             f"<searchString>{digits}</searchString>"
             f"<includeHistoricalDetails>{'Y' if include_historical_details else 'N'}</includeHistoricalDetails>"
             f"<authenticationGuid>{escape(self.guid.strip())}</authenticationGuid>"
-            "</ABRSearchByABN>"
+            "</SearchByABNv202001>"
         )
-        xml_text = await self._post("ABRSearchByABN", operation_xml)
+        xml_text = await self._post("SearchByABNv202001", operation_xml)
         records = parse_abn_response(xml_text)
         return records[0] if records else None
