@@ -38,6 +38,18 @@ The system includes the UK Companies House search API adapter, automatic discove
 
 The official Free Company Data Product is a snapshot of live companies, not a complete historical register. Search API results are separately limited and are not a census. Browser automation is restricted to configured HTTPS domains and respects robots.txt; it does not bypass authentication, CAPTCHAs, paywalls or technical access controls. Only public links and non-submit buttons are eligible for automated clicks.
 
+## Australian ABN Lookup adapter
+
+The ABN Lookup Web Services adapter requires an ABN Lookup GUID. Register for access, then set `ABN_LOOKUP_GUID` in the runtime environment. The source is seeded as discovered and disabled; it is not activated automatically.
+
+Example:
+
+    python -m app.cli discover-au --name "Example Industrial" --state NSW --postcode 2000 --limit 100
+
+The name-search endpoint does not expose a page-number cursor. The adapter caps one request at 200 results and supports state/postcode segmentation for narrower searches. It applies a conservative local request interval and validates ABN checksums before ABN-specific lookups.
+
+The adapter stores ABN, organisation name, entity type/status and the state/postcode fields returned by the public service. It deliberately excludes individual-only names and does not infer street addresses, phone numbers or ANZSIC industry codes. A live test cannot be completed until a valid GUID is configured.
+
 ## Internal operations API and dashboard
 
 Set a long random secret in the runtime environment before using internal data routes:
