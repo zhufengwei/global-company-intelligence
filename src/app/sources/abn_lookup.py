@@ -225,7 +225,8 @@ class AbnLookupClient:
         if active_only:
             records = [
                 item for item in records
-                if (item.get("company_status") or "").casefold() == "active"
+                if not item.get("company_status")
+                or item["company_status"].casefold() == "active"
             ]
         return records[:max_results]
 
