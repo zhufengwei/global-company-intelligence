@@ -166,7 +166,7 @@ class AbnLookupClient:
     guid: str
     timeout: float = 30
     user_agent: str = "GlobalCompanyIntelligence/0.2"
-    min_request_interval_seconds: float = 1.5
+    min_request_interval_seconds: float = 2.0
     _client: httpx.AsyncClient = field(init=False, repr=False)
     _last_request_at: float | None = field(default=None, init=False, repr=False)
     _request_lock: asyncio.Lock = field(default_factory=asyncio.Lock, init=False, repr=False)
