@@ -482,3 +482,17 @@ async def resolve_review_item(
     )
     await session.flush()
     return item
+
+
+async def get_company_audit_trail(
+    session: AsyncSession, *, company_id: int, limit: int = 500
+) -> list[CompanyAuditEvent]:
+    if not 1 <= limit <= 5000:
+        raise ValueError("limit must be between 1 and 5000")
+    result = await session.execute(
+        select(CompanyAuditEvent)
+        .where(CompanyAuditEvent.company_id == company_id)
+        .order_by(CompanyAuditEvent.occurred_at.desc(), CompanyAuditEvent.id.desc())
+        .limit(limit)
+    )
+    return list(result.scalars().all())
