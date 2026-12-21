@@ -149,6 +149,8 @@ async def test_source_catalog_seed_is_idempotent_and_preserves_operator_activati
     source = session.sources["companies_house_search"]
     assert source.status == "discovered"
     assert source.enabled is False
+    assert session.sources["companies_house_bulk_snapshot"].next_run_at is not None
+    assert session.sources["companies_house_search"].next_run_at is None
 
     source.status = "operational"
     source.enabled = True

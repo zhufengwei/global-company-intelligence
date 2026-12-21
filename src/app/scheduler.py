@@ -117,11 +117,15 @@ async def seed_sources(session: AsyncSession) -> tuple[int, int]:
                 enabled=False,
             )
             session.add(source)
+            if source.schedule_kind != "manual":
+                source.next_run_at = datetime.now(timezone.utc)
             created += 1
             continue
         for field, value in seed.items():
             if field not in {"code", "schedule_kind", "default_parameters"}:
                 setattr(source, field, value)
+        if source.schedule_kind != "manual" and source.next_run_at is None:
+            source.next_run_at = datetime.now(timezone.utc)
         updated += 1
     await session.flush()
     return created, updated
@@ -350,3 +354,51 @@ async def requeue_stale_jobs(
         recovered += 1
     await session.flush()
     return recovered
+
+
+async def enqueue_manual_job(
+    session: AsyncSession,
+    *,
+    source_code: str,
+    parameters: dict | None = None,
+    priority: int = 100,
+    now: datetime | None = None,
+) -> CollectionJob:
+    """Queue a one-off run only for a source an operator has activated."""
+    if not source_code.strip():
+        raise ValueError("source_code must not be empty")
+    if priority < 0:
+        raise ValueError("priority must be non-negative")
+    if parameters is not None and not isinstance(parameters, dict):
+        raise ValueError("parameters must be a JSON object")
+    result = await session.execute(
+        select(DataSource)
+        .where(DataSource.code == source_code)
+        .with_for_update()
+    )
+    source = result.scalar_one_or_none()
+    if source is None:
+        raise ValueError("data source not found")
+    if not source.enabled or source.status != "operational":
+        raise ValueError("data source must be enabled and operational before enqueue")
+    pending_result = await session.execute(
+        select(CollectionJob.id)
+        .where(
+            CollectionJob.source_id == source.id,
+            CollectionJob.status.in_(("queued", "running", "retry_wait")),
+        )
+        .limit(1)
+    )
+    if pending_result.scalar_one_or_none() is not None:
+        raise ValueError("this source already has a pending or running job")
+    job = CollectionJob(
+        source_id=source.id,
+        job_type="scheduled_collection",
+        status="queued",
+        priority=priority,
+        run_after=now or datetime.now(timezone.utc),
+        parameters=dict(parameters or {}),
+    )
+    session.add(job)
+    await session.flush()
+    return job

@@ -38,6 +38,33 @@ The system includes the UK Companies House search API adapter, automatic discove
 
 The official Free Company Data Product is a snapshot of live companies, not a complete historical register. Search API results are separately limited and are not a census. Browser automation is restricted to configured HTTPS domains and respects robots.txt; it does not bypass authentication, CAPTCHAs, paywalls or technical access controls. Only public links and non-submit buttons are eligible for automated clicks.
 
+## Running the collection worker
+
+Seed the source catalog and enqueue a one-off job only after an operator has validated and activated that source:
+
+    python -m app.cli seed-sources
+    python -m app.cli enqueue-job --source-code gleif_lei_search --parameters-json '{"name":"Example Holdings","limit":100}'
+    python -m app.cli worker --once
+
+Run the worker continuously in a dedicated process:
+
+    python -m app.cli worker --poll-seconds 5
+
+The worker enqueues due non-manual schedules, recovers stale leases, claims jobs with row-level locking and `SKIP LOCKED`, enforces shared-domain delay/concurrency rules, heartbeats its lease, records retry/error metrics and resumes from saved page or file checkpoints. Supported adapters are Companies House search, GLEIF name search, ABN Lookup name search and the monthly Companies House bulk snapshot import/download workflow.
+
+Only sources marked both `enabled=true` and `status=operational` can be claimed. The worker never activates a source. For scheduled sources, configure `default_parameters` before enabling a schedule. The Companies House bulk worker downloads the latest published snapshot to `data/companies_house` by default; mount a persistent data volume or set the `directory` job parameter before production use.
+
+### Docker worker process
+
+For a local Docker deployment, copy `.env.example` to `.env`, set `ADMIN_API_KEY` and any source credentials, then run:
+
+    docker compose up -d db
+    docker compose run --rm api alembic upgrade head
+    docker compose up -d api
+    docker compose --profile worker up -d worker
+
+The worker profile is opt-in. It shares the persistent `gci_data` volume with the API container; downloaded Companies House snapshots are stored under `/app/data/companies_house`. Do not enable a source until its credentials, parameters, terms and repeatable live test have been reviewed.
+
 ## Australian ABN Lookup adapter
 
 The ABN Lookup Web Services adapter requires an ABN Lookup GUID. Register for access, then set `ABN_LOOKUP_GUID` in the runtime environment. The source is seeded as discovered and disabled; it is not activated automatically.

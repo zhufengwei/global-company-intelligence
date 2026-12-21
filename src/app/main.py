@@ -30,7 +30,8 @@ from app.models import (
     SyncRun,
 )
 from app.review import get_company_audit_trail, resolve_review_item
-from app.schemas import ReviewDecisionRequest
+from app.scheduler import enqueue_manual_job
+from app.schemas import CollectionJobCreateRequest, ReviewDecisionRequest
 
 
 api_key_header = APIKeyHeader(name="X-Admin-API-Key", auto_error=False)
@@ -525,6 +526,31 @@ async def list_sync_runs(
         }
         for item in result.scalars()
     ]
+
+
+@app.post("/api/admin/jobs", dependencies=[Depends(require_admin)])
+async def enqueue_collection_job(
+    payload: CollectionJobCreateRequest,
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    try:
+        job = await enqueue_manual_job(
+            session,
+            source_code=payload.source_code,
+            parameters=payload.parameters,
+            priority=payload.priority,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await session.commit()
+    return {
+        "id": job.id,
+        "source_id": job.source_id,
+        "job_type": job.job_type,
+        "status": job.status,
+        "priority": job.priority,
+        "run_after": job.run_after,
+    }
 
 
 @app.get("/api/admin/jobs", dependencies=[Depends(require_admin)])

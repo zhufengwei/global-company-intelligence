@@ -104,3 +104,48 @@ def test_valid_admin_key_can_read_internal_summary(monkeypatch):
         }
     finally:
         main.app.dependency_overrides.clear()
+
+
+
+def test_authenticated_admin_can_enqueue_a_manual_job(monkeypatch):
+    monkeypatch.setattr(
+        main,
+        "get_settings",
+        lambda: SimpleNamespace(admin_api_key="expected-secret"),
+    )
+
+    async def fake_enqueue(session, *, source_code, parameters, priority):
+        return SimpleNamespace(
+            id=77,
+            source_id=5,
+            job_type="scheduled_collection",
+            status="queued",
+            priority=priority,
+            run_after="2026-12-21T12:00:00Z",
+        )
+
+    class FakeSession:
+        async def commit(self):
+            self.committed = True
+
+    async def override_session():
+        yield FakeSession()
+
+    monkeypatch.setattr(main, "enqueue_manual_job", fake_enqueue)
+    main.app.dependency_overrides[main.get_session] = override_session
+    try:
+        client = TestClient(main.app)
+        response = client.post(
+            "/api/admin/jobs",
+            headers={"X-Admin-API-Key": "expected-secret"},
+            json={
+                "source_code": "gleif_lei_search",
+                "parameters": {"name": "Example Holdings", "limit": 100},
+                "priority": 20,
+            },
+        )
+        assert response.status_code == 200
+        assert response.json()["id"] == 77
+        assert response.json()["status"] == "queued"
+    finally:
+        main.app.dependency_overrides.clear()

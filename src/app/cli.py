@@ -8,7 +8,8 @@ from app.config import get_settings
 from app.db import SessionLocal
 from app.ingest import add_source_record, bulk_upsert_company_batch, upsert_company
 from app.models import SyncRun
-from app.scheduler import enqueue_due_jobs, requeue_stale_jobs, seed_sources
+from app.scheduler import enqueue_due_jobs, enqueue_manual_job, requeue_stale_jobs, seed_sources
+from app.worker import run_worker
 from app.sources.abn_lookup import SOURCE_NAME as ABN_SOURCE_NAME
 from app.sources.abn_lookup import SOURCE_TYPE as ABN_SOURCE_TYPE
 from app.sources.abn_lookup import AbnLookupClient
@@ -368,6 +369,20 @@ async def recover_stale_collection_jobs(stale_after_seconds: int) -> None:
     print(json.dumps({"jobs_recovered": recovered}, ensure_ascii=False))
 
 
+async def enqueue_manual_collection_job(
+    source_code: str, parameters: dict, priority: int
+) -> None:
+    async with SessionLocal() as session:
+        job = await enqueue_manual_job(
+            session,
+            source_code=source_code,
+            parameters=parameters,
+            priority=priority,
+        )
+        await session.commit()
+    print(json.dumps({"job_id": job.id, "status": job.status}, ensure_ascii=False))
+
+
 async def main() -> None:
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest="command", required=True)
@@ -402,6 +417,14 @@ async def main() -> None:
     commands.add_parser("enqueue-due-jobs")
     recover = commands.add_parser("recover-stale-jobs")
     recover.add_argument("--stale-after-seconds", type=int, default=900)
+    enqueue = commands.add_parser("enqueue-job")
+    enqueue.add_argument("--source-code", required=True)
+    enqueue.add_argument("--parameters-json", default="{}")
+    enqueue.add_argument("--priority", type=int, default=100)
+    worker = commands.add_parser("worker")
+    worker.add_argument("--worker-id")
+    worker.add_argument("--poll-seconds", type=float, default=5)
+    worker.add_argument("--once", action="store_true")
     args = parser.parse_args()
     if args.command == "discover-uk":
         if args.limit < 1:
@@ -427,6 +450,26 @@ async def main() -> None:
         if args.stale_after_seconds < 1:
             raise SystemExit("--stale-after-seconds must be positive")
         await recover_stale_collection_jobs(args.stale_after_seconds)
+    elif args.command == "enqueue-job":
+        try:
+            parameters = json.loads(args.parameters_json)
+        except json.JSONDecodeError as exc:
+            raise SystemExit(f"--parameters-json is invalid JSON: {exc}") from exc
+        if not isinstance(parameters, dict):
+            raise SystemExit("--parameters-json must be a JSON object")
+        if args.priority < 0:
+            raise SystemExit("--priority must be non-negative")
+        await enqueue_manual_collection_job(
+            args.source_code, parameters, args.priority
+        )
+    elif args.command == "worker":
+        if args.poll_seconds < 0.5:
+            raise SystemExit("--poll-seconds must be at least 0.5")
+        await run_worker(
+            args.worker_id,
+            poll_seconds=args.poll_seconds,
+            once=args.once,
+        )
     else:
         if args.batch_size < 1:
             raise SystemExit("--batch-size must be at least 1")
