@@ -201,6 +201,7 @@ async def test_bulk_upsert_insert_then_update():
             )
         )
         company = result.scalar_one()
+        await session.refresh(company)
         assert company.legal_name == "GCI Test Company Updated Ltd"
         await session.execute(delete(SourceRecord).where(SourceRecord.company_id == company.id))
         await session.delete(company)
