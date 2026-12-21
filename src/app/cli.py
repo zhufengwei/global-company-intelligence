@@ -380,7 +380,7 @@ async def main() -> None:
     gleif.add_argument("--page-size", type=int, default=100)
     au = commands.add_parser("discover-au")
     au.add_argument("--name", required=True, help="Organisation name to search in ABN Lookup")
-    au.add_argument("--limit", type=int, default=100, help="Maximum results from one search (1-200)")
+    au.add_argument("--limit", type=int, default=100, help="Maximum results from one search (1-500)")
     au.add_argument("--state", choices=("ACT", "NSW", "NT", "QLD", "SA", "TAS", "VIC", "WA"))
     au.add_argument("--postcode", help="Four-digit Australian postcode")
     download = commands.add_parser("download-uk-snapshot")
@@ -412,8 +412,8 @@ async def main() -> None:
             raise SystemExit("--limit must be positive and --page-size must be between 1 and 200")
         await discover_gleif(args.name, args.limit, args.page_size)
     elif args.command == "discover-au":
-        if not 1 <= args.limit <= 200:
-            raise SystemExit("--limit must be between 1 and 200")
+        if not 1 <= args.limit <= 500:
+            raise SystemExit("--limit must be between 1 and 500")
         await discover_au(args.name, args.limit, args.state, args.postcode)
     elif args.command == "download-uk-snapshot":
         await download_uk_snapshot(args.directory)
