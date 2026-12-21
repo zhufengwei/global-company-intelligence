@@ -494,12 +494,17 @@ async def _heartbeat_loop(
 ) -> None:
     while True:
         await asyncio.sleep(interval_seconds)
-        async with SessionLocal() as session:
-            job = await session.get(CollectionJob, job_id)
-            if job is None or job.status != "running" or job.locked_by != worker_id:
-                return
-            await heartbeat_job(session, job, worker_id=worker_id)
-            await session.commit()
+        try:
+            async with SessionLocal() as session:
+                job = await session.get(CollectionJob, job_id)
+                if job is None or job.status != "running" or job.locked_by != worker_id:
+                    return
+                await heartbeat_job(session, job, worker_id=worker_id)
+                await session.commit()
+        except ValueError:
+            return
+        except Exception:
+            logger.exception("collection worker heartbeat failed", extra={"job_id": job_id})
 
 
 async def run_worker_once(
@@ -530,6 +535,9 @@ async def run_worker_once(
             metrics = await dispatch_collection_job(
                 session, job, source, worker_id=worker_id
             )
+            await session.refresh(job)
+            if job.status != "running" or job.locked_by != worker_id:
+                raise RuntimeError("worker lease was lost before job completion")
             await complete_job(session, job, metrics=metrics)
             await session.commit()
             logger.info(
@@ -549,6 +557,8 @@ async def run_worker_once(
             await heartbeat_task
         except asyncio.CancelledError:
             pass
+        except Exception:
+            logger.exception("collection worker heartbeat task stopped", extra={"job_id": job_id})
     return True
 
 
