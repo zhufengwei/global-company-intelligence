@@ -262,6 +262,7 @@ class DataSource(Base):
     code: Mapped[str] = mapped_column(String(80))
     name: Mapped[str] = mapped_column(String(200))
     source_url: Mapped[str] = mapped_column(String(2000))
+    domain_key: Mapped[str] = mapped_column(String(255), index=True)
     country_code: Mapped[str | None] = mapped_column(String(2), nullable=True, index=True)
     source_type: Mapped[str] = mapped_column(String(80))
     access_method: Mapped[str] = mapped_column(String(20))
