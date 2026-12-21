@@ -1,5 +1,5 @@
 from datetime import date, datetime, timezone
-from sqlalchemy import CheckConstraint, Date, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import CheckConstraint, Date, DateTime, Float, ForeignKey, ForeignKeyConstraint, Integer, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -71,6 +71,9 @@ class Company(Base):
 
 class SourceRecord(Base):
     __tablename__ = "source_records"
+    __table_args__ = (
+        UniqueConstraint("id", "company_id", name="uq_source_record_id_company"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     company_id: Mapped[int] = mapped_column(Integer, index=True)
@@ -100,6 +103,11 @@ class CompanyRole(Base):
             _check_in("review_status", REVIEW_STATUSES),
             name="ck_company_roles_review_status",
         ),
+        ForeignKeyConstraint(
+            ["source_record_id", "company_id"],
+            ["source_records.id", "source_records.company_id"],
+            ondelete="RESTRICT",
+        ),
         CheckConstraint(
             "confidence >= 0 AND confidence <= 1",
             name="ck_company_roles_confidence",
@@ -111,9 +119,7 @@ class CompanyRole(Base):
         ForeignKey("companies.id", ondelete="CASCADE"), index=True
     )
     role_code: Mapped[str] = mapped_column(String(50))
-    source_record_id: Mapped[int] = mapped_column(
-        ForeignKey("source_records.id", ondelete="RESTRICT"), index=True
-    )
+    source_record_id: Mapped[int] = mapped_column(Integer, index=True)
     evidence_excerpt: Mapped[str] = mapped_column(Text)
     evidence_status: Mapped[str] = mapped_column(String(20), default="observed")
     review_status: Mapped[str] = mapped_column(String(20), default="pending")
@@ -140,6 +146,11 @@ class ProductFit(Base):
         CheckConstraint(
             _check_in("review_status", REVIEW_STATUSES),
             name="ck_product_fits_review_status",
+        ),
+        ForeignKeyConstraint(
+            ["source_record_id", "company_id"],
+            ["source_records.id", "source_records.company_id"],
+            ondelete="RESTRICT",
         ),
         CheckConstraint(
             "confidence >= 0 AND confidence <= 1",
@@ -182,6 +193,11 @@ class BuyingSignal(Base):
         CheckConstraint(
             _check_in("review_status", REVIEW_STATUSES),
             name="ck_buying_signals_review_status",
+        ),
+        ForeignKeyConstraint(
+            ["source_record_id", "company_id"],
+            ["source_records.id", "source_records.company_id"],
+            ondelete="RESTRICT",
         ),
         CheckConstraint(
             "confidence >= 0 AND confidence <= 1",
