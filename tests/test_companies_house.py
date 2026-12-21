@@ -11,7 +11,15 @@ from sqlalchemy import delete, select
 from app.cli import resolve_bulk_files
 from app.db import SessionLocal
 from app.ingest import bulk_upsert_company_batch
-from app.models import CollectionJob, Company, DataSource, SourceRecord
+from app.models import (
+    CollectionJob,
+    Company,
+    CompanyAuditEvent,
+    CompanyFieldConflict,
+    DataSource,
+    ReviewQueueItem,
+    SourceRecord,
+)
 from app.scheduler import claim_next_job, complete_job, enqueue_due_jobs
 from app.sources.companies_house import BASE_URL, CompaniesHouseClient
 from app.sources.companies_house_bulk import (
@@ -143,6 +151,21 @@ async def test_bulk_upsert_insert_then_update():
         old_company = company_result.scalar_one_or_none()
         if old_company:
             await session.execute(
+                delete(CompanyAuditEvent).where(
+                    CompanyAuditEvent.company_id == old_company.id
+                )
+            )
+            await session.execute(
+                delete(ReviewQueueItem).where(
+                    ReviewQueueItem.company_id == old_company.id
+                )
+            )
+            await session.execute(
+                delete(CompanyFieldConflict).where(
+                    CompanyFieldConflict.company_id == old_company.id
+                )
+            )
+            await session.execute(
                 delete(SourceRecord).where(SourceRecord.company_id == old_company.id)
             )
             await session.delete(old_company)
@@ -188,8 +211,8 @@ async def test_bulk_upsert_insert_then_update():
         counts = await bulk_upsert_company_batch(
             session,
             [row],
-            source_name="CI test",
-            source_type="test",
+            source_name="GLEIF CI test",
+            source_type="official_lei_registry",
             snapshot_date="2026-12-20",
         )
         assert counts == (1, 0, 1)
@@ -204,6 +227,57 @@ async def test_bulk_upsert_insert_then_update():
         company = result.scalar_one()
         await session.refresh(company)
         assert company.legal_name == "GCI Test Company Updated Ltd"
+
+        row["legal_name"] = "GCI Alternate Name Ltd"
+        row["source_url"] = "https://alternate.example/company/gci-test"
+        row["evidence_note"] = "Public company website profile."
+        counts = await bulk_upsert_company_batch(
+            session,
+            [row],
+            source_name="Alternate Public Source",
+            source_type="public_website",
+            snapshot_date="2026-12-20",
+        )
+        assert counts == (1, 0, 1)
+        await session.commit()
+        company_result = await session.execute(
+            select(Company).where(
+                Company.country_code == "GB",
+                Company.registry_id == registry_id,
+            )
+        )
+        company = company_result.scalar_one()
+        await session.refresh(company)
+        assert company.legal_name == "GCI Test Company Updated Ltd"
+
+        conflict_result = await session.execute(
+            select(CompanyFieldConflict).where(
+                CompanyFieldConflict.company_id == company.id,
+                CompanyFieldConflict.field_name == "legal_name",
+            )
+        )
+        conflict = conflict_result.scalar_one()
+        assert conflict.existing_value == {"value": "GCI Test Company Updated Ltd"}
+        assert conflict.incoming_value == {"value": "GCI Alternate Name Ltd"}
+        review_result = await session.execute(
+            select(ReviewQueueItem).where(
+                ReviewQueueItem.company_id == company.id,
+                ReviewQueueItem.subject_id == conflict.id,
+            )
+        )
+        assert review_result.scalar_one().status == "pending"
+
+        await session.execute(
+            delete(CompanyAuditEvent).where(CompanyAuditEvent.company_id == company.id)
+        )
+        await session.execute(
+            delete(ReviewQueueItem).where(ReviewQueueItem.company_id == company.id)
+        )
+        await session.execute(
+            delete(CompanyFieldConflict).where(
+                CompanyFieldConflict.company_id == company.id
+            )
+        )
         await session.execute(delete(SourceRecord).where(SourceRecord.company_id == company.id))
         await session.delete(company)
         await session.commit()

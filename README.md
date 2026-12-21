@@ -19,6 +19,15 @@ Company roles, product fit and buying signals are separate evidence-backed recor
 
 Every qualification record must reference a source record belonging to the same company, include an evidence excerpt, confidence from 0 to 1, evidence status (observed, inferred or verified) and review status (pending, accepted or rejected). Database constraints enforce allowed codes, confidence bounds and source/company ownership. Inferred opportunities remain hypotheses until reviewed; a registry record alone cannot create buying intent.
 
+## Data quality and human review
+
+- Stable registry identifiers remain the first deduplication key. Similar names or shared website domains create reviewable match candidates only; no automatic company merge occurs.
+- Conflicting values from a new source are stored with both the existing and incoming values, linked to the incoming source record, and added to the review queue. The existing company value is preserved until a reviewer resolves the conflict.
+- Website checks are stored as dated observations. Quality snapshots score identity completeness (30%), source freshness (25%), website validation (20%) and role/product-fit evidence coverage (25%).
+- Review decisions and changes to roles, product fits, buying signals, matches, conflicts and website checks are written to the company audit trail.
+
+The quality score is a triage aid, not a certification. A low score means missing or stale evidence; it does not prove a company is invalid. A high score does not establish purchasing intent.
+
 ## Principles
 
 Prefer official registries, company websites, public procurement notices and lawful public directories. Preserve source URL, type, retrieval time and evidence notes. Distinguish registry facts, company claims, third-party evidence and analyst inference. Never fabricate records or buying intent. Respect source terms, privacy laws, rate limits and access controls. SIC codes are discovery filters, not proof of products or demand.
