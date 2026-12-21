@@ -41,6 +41,17 @@ def _first_text(node: ET.Element, names: set[str]) -> str | None:
     return None
 
 
+def _section_text(
+    node: ET.Element, section_names: set[str], value_names: set[str]
+) -> str | None:
+    for element in node.iter():
+        if _local_name(element.tag) in section_names:
+            value = _first_text(element, value_names)
+            if value:
+                return value
+    return None
+
+
 def _parse_entity(node: ET.Element) -> dict[str, Any] | None:
     abn = _first_text(node, {"identifierValue"})
     if not abn:
@@ -51,7 +62,7 @@ def _parse_entity(node: ET.Element) -> dict[str, Any] | None:
 
     # Deliberately accept organisation names only; do not ingest sole-trader
     # personal names into the company universe.
-    legal_name = _first_text(node, {"organisationName"})
+    legal_name = _section_text(node, {"mainName"}, {"organisationName"})
     if not legal_name:
         return None
 
@@ -220,21 +231,22 @@ class AbnLookupClient:
             for code in STATE_CODES
         )
         operation_xml = (
-            f'<ABRSearchByNameAdvanced xmlns="{ABR_NAMESPACE}">'
+            f'<ABRSearchByNameAdvanced2012 xmlns="{ABR_NAMESPACE}">'
             "<externalNameSearch>"
+            f"<maxSearchResults>{max_results}</maxSearchResults>"
             "<searchWidth>Typical</searchWidth>"
             "<minimumScore>90</minimumScore>"
             f"<authenticationGuid>{escape(self.guid.strip())}</authenticationGuid>"
             f"<name>{escape(name.strip())}</name>"
             "<filters><nameType><tradingName>Y</tradingName>"
-            "<legalName>Y</legalName></nameType>"
+            "<legalName>Y</legalName><businessName>Y</businessName></nameType>"
             f"<postcode>{escape(postcode or 'ALL')}</postcode>"
             f"<stateCode>{states}</stateCode></filters>"
             "</externalNameSearch>"
             f"<authenticationGuid>{escape(self.guid.strip())}</authenticationGuid>"
-            "</ABRSearchByNameAdvanced>"
+            "</ABRSearchByNameAdvanced2012>"
         )
-        xml_text = await self._post("ABRSearchByNameAdvanced", operation_xml)
+        xml_text = await self._post("ABRSearchByNameAdvanced2012", operation_xml)
         records = parse_abn_response(xml_text)
         if active_only:
             records = [
