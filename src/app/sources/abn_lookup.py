@@ -4,14 +4,17 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from time import monotonic
 from typing import Any
+from xml.sax.saxutils import escape
 
 import httpx
 
-BASE_URL = "https://abr.business.gov.au/abrxmlsearch/"
+BASE_URL = "https://abr.business.gov.au/abrxmlsearch/AbrXmlSearch.asmx"
 SOURCE_NAME = "Australian Business Register ABN Lookup"
 SOURCE_TYPE = "official_registry"
 STATE_CODES = ("ACT", "NSW", "NT", "QLD", "SA", "TAS", "VIC", "WA")
 ABN_WEIGHTS = (10, 1, 3, 5, 7, 9, 11, 13, 15, 17, 19)
+ABR_NAMESPACE = "http://abr.business.gov.au/ABRXMLSearch/"
+SOAP_NAMESPACE = "http://schemas.xmlsoap.org/soap/envelope/"
 
 
 def is_valid_abn(value: str) -> bool:
@@ -20,7 +23,9 @@ def is_valid_abn(value: str) -> bool:
         return False
     numbers = [int(char) for char in digits]
     numbers[0] -= 1
-    return sum(number * weight for number, weight in zip(numbers, ABN_WEIGHTS)) % 89 == 0
+    return sum(
+        number * weight for number, weight in zip(numbers, ABN_WEIGHTS)
+    ) % 89 == 0
 
 
 def _local_name(tag: str) -> str:
@@ -50,7 +55,7 @@ def _parse_entity(node: ET.Element) -> dict[str, Any] | None:
     if not legal_name:
         return None
 
-    status = _first_text(node, {"identifierStatus"})
+    status = _first_text(node, {"identifierStatus", "entityStatusCode"})
     entity_type = _first_text(node, {"entityDescription", "entityTypeDescription"})
     entity_type_code = _first_text(node, {"entityTypeCode"})
     state = _first_text(node, {"stateCode"})
@@ -81,7 +86,7 @@ def _parse_entity(node: ET.Element) -> dict[str, Any] | None:
         "evidence_note": (
             "Australian Business Register ABN Lookup public record."
             + gst_note
-            + " Public web-service result is limited to the fields returned by ABR; "
+            + " Public fields are limited to those returned by ABR; "
             "no street address, phone number or ANZSIC activity code is inferred."
         ),
     }
@@ -93,7 +98,7 @@ def parse_abn_response(xml_text: str) -> list[dict[str, Any]]:
     except ET.ParseError as exc:
         raise ValueError("ABN Lookup returned invalid XML") from exc
 
-    fault = _first_text(root, {"faultstring", "exceptionDescription", "exception"})
+    fault = _first_text(root, {"faultstring", "exceptionDescription"})
     if fault:
         raise ValueError(f"ABN Lookup service error: {fault[:500]}")
 
@@ -120,9 +125,18 @@ def parse_abn_response(xml_text: str) -> list[dict[str, Any]]:
     return records
 
 
+def _soap_envelope(operation_xml: str) -> str:
+    return (
+        '<?xml version="1.0" encoding="utf-8"?>'
+        f'<soap:Envelope xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" '
+        f'xmlns:xsd="http://www.w3.org/2001/XMLSchema" '
+        f'xmlns:soap="{SOAP_NAMESPACE}"><soap:Body>{operation_xml}</soap:Body></soap:Envelope>'
+    )
+
+
 @dataclass
 class AbnLookupClient:
-    """Conservative async client for ABN Lookup's public XML web services."""
+    """Async ABR XML client using the registered Web Services GUID."""
 
     guid: str
     timeout: float = 30
@@ -147,7 +161,8 @@ class AbnLookupClient:
     async def close(self) -> None:
         await self._client.aclose()
 
-    async def _get(self, endpoint: str, params: dict[str, str]) -> str:
+    async def _post(self, operation: str, operation_xml: str) -> str:
+        body = _soap_envelope(operation_xml)
         async with self._request_lock:
             if self._last_request_at is not None:
                 elapsed = monotonic() - self._last_request_at
@@ -155,7 +170,14 @@ class AbnLookupClient:
                 if delay > 0:
                     await asyncio.sleep(delay)
             self._last_request_at = monotonic()
-            response = await self._client.get(endpoint, params=params)
+            response = await self._client.post(
+                "",
+                content=body.encode("utf-8"),
+                headers={
+                    "Content-Type": "text/xml; charset=utf-8",
+                    "SOAPAction": f'"{ABR_NAMESPACE}{operation}"',
+                },
+            )
         if response.status_code == 429:
             raise RuntimeError("ABN Lookup returned HTTP 429; reduce request frequency")
         response.raise_for_status()
@@ -172,28 +194,40 @@ class AbnLookupClient:
     ) -> list[dict[str, Any]]:
         if not name.strip():
             raise ValueError("name must not be empty")
-        if not 1 <= max_results <= 200:
-            raise ValueError("max_results must be between 1 and 200")
+        if not 1 <= max_results <= 500:
+            raise ValueError("max_results must be between 1 and 500")
         if state_code and state_code.upper() not in STATE_CODES:
             raise ValueError(f"state_code must be one of {STATE_CODES}")
         if postcode and not re.fullmatch(r"\d{4}", postcode):
             raise ValueError("postcode must contain four digits")
 
-        params = {
-            "name": name.strip(),
-            "postcode": postcode or "",
-            "legalName": "Y",
-            "tradingName": "Y",
-            "businessName": "Y",
-            "activeOnly": "Y" if active_only else "N",
-            "guid": self.guid.strip(),
-        }
-        for code in STATE_CODES:
-            params[code] = (
-                "Y" if state_code is None or code == state_code.upper() else "N"
-            )
-        xml_text = await self._get("AbrXmlSearch.asmx/ABRSearchByNameSimple", params)
-        return parse_abn_response(xml_text)[:max_results]
+        states = "".join(
+            f"<{code}>{'Y' if state_code is None or code == state_code.upper() else 'N'}</{code}>"
+            for code in STATE_CODES
+        )
+        operation_xml = (
+            f'<ABRSearchByNameAdvanced xmlns="{ABR_NAMESPACE}">'
+            "<externalNameSearch>"
+            "<searchWidth>Typical</searchWidth>"
+            "<minimumScore>90</minimumScore>"
+            f"<authenticationGuid>{escape(self.guid.strip())}</authenticationGuid>"
+            f"<name>{escape(name.strip())}</name>"
+            "<filters><nameType><tradingName>Y</tradingName>"
+            "<legalName>Y</legalName></nameType>"
+            f"<postcode>{escape(postcode or 'ALL')}</postcode>"
+            f"<stateCode>{states}</stateCode></filters>"
+            "</externalNameSearch>"
+            f"<authenticationGuid>{escape(self.guid.strip())}</authenticationGuid>"
+            "</ABRSearchByNameAdvanced>"
+        )
+        xml_text = await self._post("ABRSearchByNameAdvanced", operation_xml)
+        records = parse_abn_response(xml_text)
+        if active_only:
+            records = [
+                item for item in records
+                if (item.get("company_status") or "").casefold() == "active"
+            ]
+        return records[:max_results]
 
     async def search_by_abn(
         self, abn: str, *, include_historical_details: bool = False
@@ -201,11 +235,13 @@ class AbnLookupClient:
         digits = re.sub(r"\D", "", abn or "")
         if not is_valid_abn(digits):
             raise ValueError("ABN must be a valid 11-digit Australian Business Number")
-        params = {
-            "searchString": digits,
-            "includeHistoricalDetails": "Y" if include_historical_details else "N",
-            "authenticationGuid": self.guid.strip(),
-        }
-        xml_text = await self._get("AbrXmlSearch.asmx/ABRSearchByABN", params)
+        operation_xml = (
+            f'<ABRSearchByABN xmlns="{ABR_NAMESPACE}">'
+            f"<searchString>{digits}</searchString>"
+            f"<includeHistoricalDetails>{'Y' if include_historical_details else 'N'}</includeHistoricalDetails>"
+            f"<authenticationGuid>{escape(self.guid.strip())}</authenticationGuid>"
+            "</ABRSearchByABN>"
+        )
+        xml_text = await self._post("ABRSearchByABN", operation_xml)
         records = parse_abn_response(xml_text)
         return records[0] if records else None
