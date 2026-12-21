@@ -12,6 +12,7 @@ from app.models import (
     REVIEW_STATUSES,
     TARGET_SECTOR_CODES,
     BuyingSignal,
+    CompanyAuditEvent,
     CompanyRole,
     ProductFit,
     SourceRecord,
@@ -79,6 +80,22 @@ async def add_company_role(
     )
     session.add(record)
     await session.flush()
+    session.add(
+        CompanyAuditEvent(
+            company_id=company_id,
+            entity_type="company_role",
+            entity_id=record.id,
+            event_type="company_role_created",
+            source_record_id=source_record_id,
+            after_value={
+                "role_code": role_code,
+                "evidence_status": evidence_status,
+                "confidence": confidence,
+            },
+            note=evidence_excerpt.strip(),
+        )
+    )
+    await session.flush()
     return record
 
 
@@ -118,6 +135,23 @@ async def add_product_fit(
         notes=notes,
     )
     session.add(record)
+    await session.flush()
+    session.add(
+        CompanyAuditEvent(
+            company_id=company_id,
+            entity_type="product_fit",
+            entity_id=record.id,
+            event_type="product_fit_created",
+            source_record_id=source_record_id,
+            after_value={
+                "sector_code": sector_code,
+                "product_label": product_label.strip(),
+                "evidence_status": evidence_status,
+                "confidence": confidence,
+            },
+            note=evidence_excerpt.strip(),
+        )
+    )
     await session.flush()
     return record
 
@@ -162,5 +196,23 @@ async def add_buying_signal(
         notes=notes,
     )
     session.add(record)
+    await session.flush()
+    session.add(
+        CompanyAuditEvent(
+            company_id=company_id,
+            entity_type="buying_signal",
+            entity_id=record.id,
+            event_type="buying_signal_created",
+            source_record_id=source_record_id,
+            after_value={
+                "signal_type": signal_type,
+                "title": title,
+                "evidence_status": evidence_status,
+                "review_status": review_status,
+                "confidence": confidence,
+            },
+            note=evidence_excerpt.strip(),
+        )
+    )
     await session.flush()
     return record
