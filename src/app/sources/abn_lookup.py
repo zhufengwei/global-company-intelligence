@@ -196,7 +196,7 @@ class AbnLookupClient:
                     await asyncio.sleep(delay)
             self._last_request_at = monotonic()
             response = await self._client.post(
-                "",
+                BASE_URL,
                 content=body.encode("utf-8"),
                 headers={
                     "Content-Type": "text/xml; charset=utf-8",
