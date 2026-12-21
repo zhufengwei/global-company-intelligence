@@ -57,7 +57,7 @@ def _parse_entity(node: ET.Element) -> dict[str, Any] | None:
     if not abn:
         return None
     abn = re.sub(r"\D", "", abn)
-    if len(abn) != 11:
+    if not is_valid_abn(abn):
         return None
 
     # Deliberately accept organisation names only; do not ingest sole-trader
