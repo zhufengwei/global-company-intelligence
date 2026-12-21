@@ -5,7 +5,12 @@ from fastapi.testclient import TestClient
 from app import main
 
 
-def test_health_and_admin_shell_are_public_but_data_api_is_not():
+def test_health_and_admin_shell_are_public_but_data_api_is_not(monkeypatch):
+    monkeypatch.setattr(
+        main,
+        "get_settings",
+        lambda: SimpleNamespace(admin_api_key=""),
+    )
     client = TestClient(main.app)
     health = client.get("/health")
     assert health.status_code == 200
