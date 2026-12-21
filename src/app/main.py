@@ -488,6 +488,7 @@ async def list_sources(
             "country_code": item.country_code,
             "source_type": item.source_type,
             "access_method": item.access_method,
+            "terms_url": item.terms_url,
             "robots_required": item.robots_required,
             "status": item.status,
             "enabled": item.enabled,
