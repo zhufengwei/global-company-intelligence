@@ -50,7 +50,7 @@ Run the worker continuously in a dedicated process:
 
     python -m app.cli worker --poll-seconds 5
 
-The worker claims jobs with row-level locking and `SKIP LOCKED`, enforces shared-domain delay/concurrency rules, heartbeats its lease, records retry/error metrics and resumes from saved page or file checkpoints. Supported adapters are Companies House search, GLEIF name search, ABN Lookup name search and the monthly Companies House bulk snapshot import/download workflow.
+The worker enqueues due non-manual schedules, recovers stale leases, claims jobs with row-level locking and `SKIP LOCKED`, enforces shared-domain delay/concurrency rules, heartbeats its lease, records retry/error metrics and resumes from saved page or file checkpoints. Supported adapters are Companies House search, GLEIF name search, ABN Lookup name search and the monthly Companies House bulk snapshot import/download workflow.
 
 Only sources marked both `enabled=true` and `status=operational` can be claimed. The worker never activates a source. For scheduled sources, configure `default_parameters` before enabling a schedule. The Companies House bulk worker downloads the latest published snapshot to `data/companies_house` by default; mount a persistent data volume or set the `directory` job parameter before production use.
 
