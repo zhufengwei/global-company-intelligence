@@ -141,7 +141,7 @@ async def test_search_validates_state_postcode_and_result_limit():
         with pytest.raises(ValueError, match="postcode"):
             await client.search_by_name("Example", postcode="123")
         with pytest.raises(ValueError, match="max_results"):
-            await client.search_by_name("Example", max_results=201)
+            await client.search_by_name("Example", max_results=501)
     finally:
         await client.close()
 
