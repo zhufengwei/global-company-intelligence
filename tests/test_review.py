@@ -255,3 +255,46 @@ async def test_review_decision_updates_subject_and_writes_audit_trail():
         getattr(record, "event_type", None) == "review_accepted"
         for record in session.added
     )
+
+
+
+@pytest.mark.asyncio
+async def test_accepting_field_conflict_records_selected_incoming_value():
+    now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
+    item = SimpleNamespace(
+        id=11,
+        company_id=7,
+        subject_type="field_conflict",
+        subject_id=12,
+        status="pending",
+        resolved_at=None,
+    )
+    conflict = SimpleNamespace(
+        id=12,
+        company_id=7,
+        status="pending",
+        existing_value={"value": "Old Legal Name Ltd"},
+        incoming_value={"value": "New Legal Name Ltd"},
+        resolved_at=None,
+        reviewed_by=None,
+        resolved_value=None,
+        notes=None,
+    )
+    session = FakeSession(
+        responses=[
+            FakeResult(scalar=item),
+            FakeResult(scalar=conflict),
+        ]
+    )
+    await resolve_review_item(
+        session,
+        review_item_id=11,
+        reviewer="reviewer@example.test",
+        decision="accepted",
+        rationale="The newer official source confirms the incoming name.",
+        now=now,
+    )
+    assert item.status == "accepted"
+    assert conflict.status == "accepted"
+    assert conflict.resolved_value == {"value": "New Legal Name Ltd"}
+    assert conflict.resolved_at == now
