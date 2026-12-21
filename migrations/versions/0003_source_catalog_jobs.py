@@ -17,6 +17,7 @@ def upgrade() -> None:
         sa.Column("code", sa.String(length=80), nullable=False),
         sa.Column("name", sa.String(length=200), nullable=False),
         sa.Column("source_url", sa.String(length=2000), nullable=False),
+        sa.Column("domain_key", sa.String(length=255), nullable=False),
         sa.Column("country_code", sa.String(length=2), nullable=True),
         sa.Column("source_type", sa.String(length=80), nullable=False),
         sa.Column("access_method", sa.String(length=20), nullable=False),
@@ -69,6 +70,7 @@ def upgrade() -> None:
             name="ck_data_sources_max_concurrency",
         ),
     )
+    op.create_index("ix_data_sources_domain_key", "data_sources", ["domain_key"])
     op.create_index("ix_data_sources_country_code", "data_sources", ["country_code"])
 
     op.create_table(
@@ -132,4 +134,5 @@ def downgrade() -> None:
     op.drop_index("ix_collection_jobs_source_id", table_name="collection_jobs")
     op.drop_table("collection_jobs")
     op.drop_index("ix_data_sources_country_code", table_name="data_sources")
+    op.drop_index("ix_data_sources_domain_key", table_name="data_sources")
     op.drop_table("data_sources")
