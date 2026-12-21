@@ -9,6 +9,9 @@ from app.db import SessionLocal
 from app.ingest import add_source_record, bulk_upsert_company_batch, upsert_company
 from app.models import SyncRun
 from app.scheduler import enqueue_due_jobs, requeue_stale_jobs, seed_sources
+from app.sources.abn_lookup import SOURCE_NAME as ABN_SOURCE_NAME
+from app.sources.abn_lookup import SOURCE_TYPE as ABN_SOURCE_TYPE
+from app.sources.abn_lookup import AbnLookupClient
 from app.sources.browser import BrowserSource
 from app.sources.companies_house import CompaniesHouseClient
 from app.sources.gleif import SOURCE_NAME as GLEIF_SOURCE_NAME
@@ -157,6 +160,65 @@ async def discover_gleif(name: str, limit: int, page_size: int = 100) -> None:
                 run.seen_count = seen
                 run.inserted_count = inserted
                 run.updated_count = updated
+                run.finished_at = datetime.now(timezone.utc)
+                await session.commit()
+    finally:
+        await client.close()
+
+
+async def discover_au(
+    name: str,
+    limit: int,
+    state_code: str | None = None,
+    postcode: str | None = None,
+) -> None:
+    settings = get_settings()
+    if not settings.abn_lookup_guid:
+        raise SystemExit("Set ABN_LOOKUP_GUID in .env after registering for ABN Lookup Web Services")
+    client = AbnLookupClient(
+        settings.abn_lookup_guid,
+        timeout=settings.http_timeout_seconds,
+        user_agent=settings.http_user_agent,
+    )
+    try:
+        async with SessionLocal() as session:
+            run = SyncRun(
+                source_name="abn_lookup_search",
+                query_parameters={
+                    "name": name,
+                    "limit": limit,
+                    "state_code": state_code,
+                    "postcode": postcode,
+                },
+            )
+            session.add(run)
+            await session.flush()
+            try:
+                rows = await client.search_by_name(
+                    name,
+                    max_results=limit,
+                    state_code=state_code,
+                    postcode=postcode,
+                )
+                if rows:
+                    _, inserted, updated = await bulk_upsert_company_batch(
+                        session,
+                        rows,
+                        source_name=ABN_SOURCE_NAME,
+                        source_type=ABN_SOURCE_TYPE,
+                        snapshot_date=date.today().isoformat(),
+                    )
+                else:
+                    inserted = updated = 0
+                run.status = "completed"
+                run.seen_count = len(rows)
+                run.inserted_count = inserted
+                run.updated_count = updated
+            except Exception as exc:
+                run.status = "failed"
+                run.error_message = str(exc)[:4000]
+                raise
+            finally:
                 run.finished_at = datetime.now(timezone.utc)
                 await session.commit()
     finally:
@@ -316,6 +378,11 @@ async def main() -> None:
     gleif.add_argument("--name", required=True, help="Legal entity name to search in GLEIF")
     gleif.add_argument("--limit", type=int, default=100)
     gleif.add_argument("--page-size", type=int, default=100)
+    au = commands.add_parser("discover-au")
+    au.add_argument("--name", required=True, help="Organisation name to search in ABN Lookup")
+    au.add_argument("--limit", type=int, default=100, help="Maximum results from one search (1-200)")
+    au.add_argument("--state", choices=("ACT", "NSW", "NT", "QLD", "SA", "TAS", "VIC", "WA"))
+    au.add_argument("--postcode", help="Four-digit Australian postcode")
     download = commands.add_parser("download-uk-snapshot")
     download.add_argument("--directory", default="data/companies_house")
     browser = commands.add_parser("browse-public")
@@ -344,6 +411,10 @@ async def main() -> None:
         if args.limit < 1 or not 1 <= args.page_size <= 200:
             raise SystemExit("--limit must be positive and --page-size must be between 1 and 200")
         await discover_gleif(args.name, args.limit, args.page_size)
+    elif args.command == "discover-au":
+        if not 1 <= args.limit <= 200:
+            raise SystemExit("--limit must be between 1 and 200")
+        await discover_au(args.name, args.limit, args.state, args.postcode)
     elif args.command == "download-uk-snapshot":
         await download_uk_snapshot(args.directory)
     elif args.command == "browse-public":
