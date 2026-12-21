@@ -1,7 +1,7 @@
 import io
 import os
 import zipfile
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 
 import httpx
 import pytest
@@ -11,7 +11,8 @@ from sqlalchemy import delete, select
 from app.cli import resolve_bulk_files
 from app.db import SessionLocal
 from app.ingest import bulk_upsert_company_batch
-from app.models import Company, SourceRecord
+from app.models import CollectionJob, Company, DataSource, SourceRecord
+from app.scheduler import claim_next_job, complete_job, enqueue_due_jobs
 from app.sources.companies_house import BASE_URL, CompaniesHouseClient
 from app.sources.companies_house_bulk import (
     DownloadedSnapshot,
@@ -205,4 +206,100 @@ async def test_bulk_upsert_insert_then_update():
         assert company.legal_name == "GCI Test Company Updated Ltd"
         await session.execute(delete(SourceRecord).where(SourceRecord.company_id == company.id))
         await session.delete(company)
+        await session.commit()
+
+        now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
+        source_values = {
+            "name": "CI scheduler source",
+            "source_url": "https://shared-ci.example/api",
+            "domain_key": "shared-ci.example",
+            "country_code": "GB",
+            "source_type": "test",
+            "access_method": "api",
+            "robots_required": False,
+            "min_interval_seconds": 1.0,
+            "max_requests_per_minute": 60,
+            "max_concurrency": 1,
+            "enabled": True,
+            "status": "operational",
+            "covered_sector_codes": [],
+            "default_parameters": {},
+        }
+        source = DataSource(
+            code="ci_scheduler_source",
+            schedule_kind="daily",
+            next_run_at=now - timedelta(days=1),
+            **source_values,
+        )
+        peer_source = DataSource(
+            code="ci_scheduler_peer",
+            schedule_kind="manual",
+            next_run_at=None,
+            **source_values,
+        )
+        session.add_all([source, peer_source])
+        await session.flush()
+
+        assert await enqueue_due_jobs(session, now=now) == 1
+        await session.commit()
+        job_result = await session.execute(
+            select(CollectionJob).where(CollectionJob.source_id == source.id)
+        )
+        first_job = job_result.scalar_one()
+        assert first_job.status == "queued"
+        claimed = await claim_next_job(session, worker_id="ci-worker-1", now=now)
+        assert claimed is not None
+        assert claimed.id == first_job.id
+        await session.commit()
+
+        second_job = CollectionJob(
+            source_id=peer_source.id,
+            job_type="test",
+            status="queued",
+            priority=100,
+            run_after=now,
+            parameters={},
+            checkpoint={},
+            metrics={},
+        )
+        session.add(second_job)
+        await session.flush()
+        assert await claim_next_job(
+            session,
+            worker_id="ci-worker-2",
+            now=now + timedelta(milliseconds=500),
+        ) is None
+        await session.commit()
+
+        await complete_job(
+            session,
+            first_job,
+            metrics={"records_seen": 3},
+            checkpoint={"cursor": "next-page"},
+            now=now + timedelta(seconds=2),
+        )
+        await session.commit()
+        claimed_second = await claim_next_job(
+            session,
+            worker_id="ci-worker-2",
+            now=now + timedelta(seconds=2),
+        )
+        assert claimed_second is not None
+        assert claimed_second.id == second_job.id
+        await complete_job(
+            session,
+            claimed_second,
+            metrics={"records_seen": 1},
+            checkpoint={"finished": True},
+            now=now + timedelta(seconds=3),
+        )
+        await session.commit()
+
+        await session.execute(
+            delete(CollectionJob).where(
+                CollectionJob.source_id.in_([source.id, peer_source.id])
+            )
+        )
+        await session.delete(source)
+        await session.delete(peer_source)
         await session.commit()

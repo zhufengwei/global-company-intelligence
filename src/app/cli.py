@@ -8,6 +8,7 @@ from app.config import get_settings
 from app.db import SessionLocal
 from app.ingest import add_source_record, bulk_upsert_company_batch, upsert_company
 from app.models import SyncRun
+from app.scheduler import enqueue_due_jobs, requeue_stale_jobs, seed_sources
 from app.sources.browser import BrowserSource
 from app.sources.companies_house import CompaniesHouseClient
 from app.sources.gleif import SOURCE_NAME as GLEIF_SOURCE_NAME
@@ -281,6 +282,30 @@ async def import_uk_snapshot(
         await session.commit()
 
 
+
+async def seed_source_catalog() -> None:
+    async with SessionLocal() as session:
+        created, updated = await seed_sources(session)
+        await session.commit()
+    print(json.dumps({"created": created, "updated": updated}, ensure_ascii=False))
+
+
+async def enqueue_scheduled_jobs() -> None:
+    async with SessionLocal() as session:
+        created = await enqueue_due_jobs(session)
+        await session.commit()
+    print(json.dumps({"jobs_enqueued": created}, ensure_ascii=False))
+
+
+async def recover_stale_collection_jobs(stale_after_seconds: int) -> None:
+    async with SessionLocal() as session:
+        recovered = await requeue_stale_jobs(
+            session, stale_after_seconds=stale_after_seconds
+        )
+        await session.commit()
+    print(json.dumps({"jobs_recovered": recovered}, ensure_ascii=False))
+
+
 async def main() -> None:
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest="command", required=True)
@@ -306,6 +331,10 @@ async def main() -> None:
     bulk.add_argument("--snapshot-date", required=True, help="Official snapshot date, YYYY-MM-DD")
     bulk.add_argument("--limit", type=int)
     bulk.add_argument("--batch-size", type=int, default=1000)
+    commands.add_parser("seed-sources")
+    commands.add_parser("enqueue-due-jobs")
+    recover = commands.add_parser("recover-stale-jobs")
+    recover.add_argument("--stale-after-seconds", type=int, default=900)
     args = parser.parse_args()
     if args.command == "discover-uk":
         if args.limit < 1:
@@ -319,6 +348,14 @@ async def main() -> None:
         await download_uk_snapshot(args.directory)
     elif args.command == "browse-public":
         await browse_public(args.url, args.click)
+    elif args.command == "seed-sources":
+        await seed_source_catalog()
+    elif args.command == "enqueue-due-jobs":
+        await enqueue_scheduled_jobs()
+    elif args.command == "recover-stale-jobs":
+        if args.stale_after_seconds < 1:
+            raise SystemExit("--stale-after-seconds must be positive")
+        await recover_stale_collection_jobs(args.stale_after_seconds)
     else:
         if args.batch_size < 1:
             raise SystemExit("--batch-size must be at least 1")
