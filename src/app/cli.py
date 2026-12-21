@@ -82,7 +82,6 @@ async def discover_uk(query: str, limit: int) -> None:
         await client.close()
 
 
-
 async def discover_gleif(name: str, limit: int, page_size: int = 100) -> None:
     settings = get_settings()
     client = GleifClient(
@@ -106,7 +105,7 @@ async def discover_gleif(name: str, limit: int, page_size: int = 100) -> None:
                 for rows in buffers.values():
                     if not rows:
                         continue
-                    batch_seen, batch_inserted, batch_updated = await bulk_upsert_company_batch(
+                    _, batch_inserted, batch_updated = await bulk_upsert_company_batch(
                         session,
                         rows,
                         source_name=GLEIF_SOURCE_NAME,
