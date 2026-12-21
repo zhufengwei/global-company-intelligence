@@ -84,8 +84,6 @@ async def bulk_upsert_company_batch(
                 "incorporation_date": row.get("incorporation_date"),
                 "sic_codes": codes,
                 "sector_tags": tags_for_sic_codes(codes),
-                "source_url": row.get("source_url"),
-                "evidence_note": row.get("evidence_note"),
                 "last_seen_at": now,
             }
         )
@@ -138,7 +136,7 @@ async def bulk_upsert_company_batch(
                 "The official snapshot covers live companies, not the full historical register."
             ),
         )
-        for row in records
+        for row in unique_rows.values()
     ]
     session.add_all(source_records)
     inserted_count = len(set(registry_ids) - existing_ids)
