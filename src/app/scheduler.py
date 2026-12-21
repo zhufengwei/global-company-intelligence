@@ -51,7 +51,7 @@ SOURCE_CATALOG_SEEDS = (
         "source_type": "official_registry",
         "access_method": "api",
         "robots_required": False,
-        "min_interval_seconds": 1.5,
+        "min_interval_seconds": 2.0,
         "max_requests_per_minute": 30,
         "max_concurrency": 1,
         "schedule_kind": "manual",
