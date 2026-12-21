@@ -103,3 +103,20 @@ def test_normalize_lei_record_uses_jurisdiction_fallback_and_skips_bad_records()
     assert lei_record_to_company({"id": "bad", "attributes": {}}) is None
 
 
+
+
+def test_jurisdiction_country_is_used_for_stable_identity_partitioning():
+    record = {
+        "id": "5493001KJTIIGC8Y1R12",
+        "attributes": {
+            "entity": {
+                "legalName": {"name": "Example Cross-Border Entity"},
+                "legalAddress": {"country": "US", "city": "New York"},
+            },
+            "registration": {"jurisdiction": "CA-ON"},
+        },
+    }
+    company = lei_record_to_company(record)
+    assert company is not None
+    assert company["country_code"] == "CA"
+    assert company["registered_address"]["country"] == "US"
