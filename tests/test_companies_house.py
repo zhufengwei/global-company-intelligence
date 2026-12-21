@@ -156,16 +156,32 @@ async def test_bulk_upsert_insert_then_update():
             "registered_address": {"posttown": "London"},
             "incorporation_date": date(2020, 1, 2),
             "sic_codes": ["35130"],
+            "source_url": "https://api.gleif.org/api/v1/lei-records/TEST00000000000000001",
+            "evidence_note": "GLEIF Level 1 reference record.",
         }
         counts = await bulk_upsert_company_batch(
             session,
             [row],
-            source_name="CI test",
-            source_type="test",
+            source_name="GLEIF CI test",
+            source_type="official_lei_registry",
             snapshot_date="2026-12-20",
         )
         assert counts == (1, 1, 0)
         await session.commit()
+
+        company_result = await session.execute(
+            select(Company).where(
+                Company.country_code == "GB",
+                Company.registry_id == registry_id,
+            )
+        )
+        company = company_result.scalar_one()
+        source_result = await session.execute(
+            select(SourceRecord).where(SourceRecord.company_id == company.id)
+        )
+        source = source_result.scalar_one()
+        assert source.source_url == row["source_url"]
+        assert source.evidence_note == row["evidence_note"]
 
         row["legal_name"] = "GCI Test Company Updated Ltd"
         counts = await bulk_upsert_company_batch(
