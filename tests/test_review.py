@@ -281,10 +281,16 @@ async def test_accepting_field_conflict_records_selected_incoming_value():
         resolved_value=None,
         notes=None,
     )
+    company = SimpleNamespace(
+        id=7,
+        legal_name="Old Legal Name Ltd",
+        normalized_name="old legal name ltd",
+    )
     session = FakeSession(
         responses=[
             FakeResult(scalar=item),
             FakeResult(scalar=conflict),
+            FakeResult(scalar=company),
         ]
     )
     await resolve_review_item(
@@ -299,6 +305,12 @@ async def test_accepting_field_conflict_records_selected_incoming_value():
     assert conflict.status == "accepted"
     assert conflict.resolved_value == {"value": "New Legal Name Ltd"}
     assert conflict.resolved_at == now
+    assert company.legal_name == "New Legal Name Ltd"
+    assert company.normalized_name != "old legal name ltd"
+    assert any(
+        getattr(record, "event_type", None) == "company_field_conflict_resolved"
+        for record in session.added
+    )
 
 
 
