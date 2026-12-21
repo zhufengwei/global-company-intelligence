@@ -273,6 +273,8 @@ async def test_accepting_field_conflict_records_selected_incoming_value():
     conflict = SimpleNamespace(
         id=12,
         company_id=7,
+        source_record_id=55,
+        field_name="legal_name",
         status="pending",
         existing_value={"value": "Old Legal Name Ltd"},
         incoming_value={"value": "New Legal Name Ltd"},
