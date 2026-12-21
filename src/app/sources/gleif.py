@@ -57,8 +57,8 @@ def lei_record_to_company(record: dict[str, Any]) -> dict[str, Any] | None:
     """Map one JSON:API LEI record into the shared company schema.
 
     A LEI is namespaced in registry_id so it cannot collide with a national
-    company-register identifier. Legal address country is preferred; the
-    jurisdiction prefix is only a fallback.
+    company-register identifier. The jurisdiction country is preferred for
+    stable identity partitioning; the legal-address country remains in address.
     """
     lei = record.get("id")
     attributes = record.get("attributes") or {}
@@ -73,9 +73,13 @@ def lei_record_to_company(record: dict[str, Any]) -> dict[str, Any] | None:
     legal_address = entity.get("legalAddress") or {}
     registration = attributes.get("registration") or {}
     jurisdiction = registration.get("jurisdiction")
-    country_code = legal_address.get("country")
-    if not country_code and isinstance(jurisdiction, str):
-        country_code = jurisdiction[:2]
+    jurisdiction_country = (
+        jurisdiction[:2]
+        if isinstance(jurisdiction, str) and len(jurisdiction) >= 2
+        else None
+    )
+    address_country = legal_address.get("country")
+    country_code = jurisdiction_country or address_country
     if (
         not isinstance(country_code, str)
         or len(country_code) != 2
@@ -94,7 +98,7 @@ def lei_record_to_company(record: dict[str, Any]) -> dict[str, Any] | None:
             "city": legal_address.get("city"),
             "region": legal_address.get("region"),
             "postal_code": legal_address.get("postalCode"),
-            "country": country_code,
+            "country": address_country or country_code,
         }.items()
         if value
     }
