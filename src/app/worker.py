@@ -221,6 +221,8 @@ async def _run_gleif_search(
 async def _run_abn_search(
     session: AsyncSession, job: CollectionJob, parameters: dict
 ) -> dict:
+    if (job.checkpoint or {}).get("completed"):
+        return dict(job.metrics or {})
     settings = get_settings()
     if not settings.abn_lookup_guid:
         raise ValueError("ABN_LOOKUP_GUID is required for ABN Lookup jobs")
